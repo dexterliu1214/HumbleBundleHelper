@@ -3,6 +3,7 @@
 
   const BADGE_CLASS = 'hbsh-badge';
   const HOST_CLASS = 'hbsh-card-host';
+  const PADDED_CLASS = 'hbsh-card-padded';
   const OWNED_CARD_CLASS = 'hbsh-card-owned';
   const WANTED_CARD_CLASS = 'hbsh-card-wanted';
   const SUMMARY_ID = 'hbsh-summary-bar';
@@ -596,9 +597,7 @@
         titleEl?.textContent ||
         card.querySelector('img[alt]')?.getAttribute('alt') ||
         '';
-      const imgHost = card.querySelector('.item-image, .dd-image-box, img')?.parentElement;
-      const mountEl = imgHost || safeQuerySelector(card, legacyCfg.mount) || card;
-      addItem(card, mountEl, title, 'bundle', 'append');
+      addItem(card, card, title, 'bundle', 'append');
     }
 
     // 3. Humble Choice items (/membership/*)
@@ -610,9 +609,7 @@
         titleEl?.textContent ||
         card.querySelector('img[alt]')?.getAttribute('alt') ||
         '';
-      const imgHost = card.querySelector('.content-choice-image, img')?.parentElement;
-      const mountEl = imgHost || safeQuerySelector(card, choiceCfg.mount) || card;
-      addItem(card, mountEl, title, 'choice', 'append');
+      addItem(card, card, title, 'choice', 'append');
     }
 
     // 4. Humble Store product listing cards (/store/*)
@@ -626,9 +623,7 @@
         }
         const titleEl = safeQuerySelector(card, storeCfg.title);
         if (!titleEl) continue;
-        const imgHost = card.querySelector('.entity-image, img')?.parentElement;
-        const mountEl = imgHost || safeQuerySelector(card, storeCfg.mount) || card;
-        addItem(card, mountEl, titleEl.textContent, 'store-card', 'append');
+        addItem(card, card, titleEl.textContent, 'store-card', 'append');
       }
 
       // 5. Humble Store single product detail page
@@ -708,9 +703,11 @@
     if (isOverlay) {
       badge.innerHTML = `
         <div class="hbsh-ov-top"></div>
-        <div class="hbsh-ov-bottom hbsh-ov-loading">
-          ${createSteamSvg()}
-          <span class="hbsh-loading-text">讀取 Steam...</span>
+        <div class="hbsh-ov-bottom-bar">
+          <span class="hbsh-ov-price-pill hbsh-ov-loading">
+            ${createSteamSvg()}
+            <span class="hbsh-loading-text">讀取 Steam...</span>
+          </span>
         </div>
       `;
     } else {
@@ -784,10 +781,12 @@
       if (isOverlay) {
         badgeEl.innerHTML = `
           <div class="hbsh-ov-top"></div>
-          <a class="hbsh-ov-bottom hbsh-ov-link" href="${searchUrl}" target="_blank" rel="noopener noreferrer" title="點擊前往 Steam 手動搜尋">
-            ${createSteamSvg()}
-            <span class="hbsh-muted">查詢失敗 • 搜尋 ↗</span>
-          </a>
+          <div class="hbsh-ov-bottom-bar">
+            <a class="hbsh-ov-price-pill hbsh-ov-link" href="${searchUrl}" target="_blank" rel="noopener noreferrer" title="點擊前往 Steam 手動搜尋">
+              ${createSteamSvg()}
+              <span class="hbsh-muted">查詢失敗 • 搜尋 ↗</span>
+            </a>
+          </div>
         `;
       } else {
         badgeEl.innerHTML = `
@@ -808,10 +807,12 @@
       if (isOverlay) {
         badgeEl.innerHTML = `
           <div class="hbsh-ov-top"></div>
-          <a class="hbsh-ov-bottom hbsh-ov-link" href="${searchUrl}" target="_blank" rel="noopener noreferrer" title="在 Steam 商店搜尋「${escapeHtml(title)}」">
-            ${createSteamSvg()}
-            <span class="hbsh-muted">Steam 查無資料 • 搜尋 ↗</span>
-          </a>
+          <div class="hbsh-ov-bottom-bar">
+            <a class="hbsh-ov-price-pill hbsh-ov-link" href="${searchUrl}" target="_blank" rel="noopener noreferrer" title="在 Steam 商店搜尋「${escapeHtml(title)}」">
+              ${createSteamSvg()}
+              <span class="hbsh-muted">Steam 查無資料 • 搜尋 ↗</span>
+            </a>
+          </div>
         `;
       } else {
         badgeEl.innerHTML = `
@@ -898,24 +899,25 @@
     tooltipLines.push('點擊開啟 Steam 商店頁面');
 
     if (isOverlay) {
+      const tooltipAttr = escapeHtml(tooltipLines.join('\n'));
       badgeEl.innerHTML = `
         <div class="hbsh-ov-top">
           <label class="hbsh-want-pill ${isWanted ? 'hbsh-want-checked' : ''}" title="勾選真正想要的遊戲，右下角自動判斷買這包划不划算">
             <input type="checkbox" class="hbsh-want-input" ${isWanted ? 'checked' : ''} />
             <span>${isWanted ? '已選' : '想要'}</span>
           </label>
-          ${statusPill}
+          <a class="hbsh-review-pill hbsh-review-pill-${escapeHtml(review.tier || 'none')}" href="${escapeHtml(data.storeUrl)}" target="_blank" rel="noopener noreferrer" title="${tooltipAttr}">
+            ${reviewHtml}
+          </a>
         </div>
-        <a class="hbsh-ov-bottom hbsh-ov-link" href="${escapeHtml(data.storeUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(tooltipLines.join('\n'))}">
-          <div class="hbsh-price-group">
+        <div class="hbsh-ov-bottom-bar">
+          ${statusPill}
+          <a class="hbsh-ov-price-pill hbsh-ov-link" href="${escapeHtml(data.storeUrl)}" target="_blank" rel="noopener noreferrer" title="${tooltipAttr}">
             ${createSteamSvg()}
             ${priceHtml}
-          </div>
-          <div class="hbsh-ov-review-group">
-            ${reviewHtml}
             <span class="hbsh-external-arrow" aria-hidden="true">↗</span>
-          </div>
-        </a>
+          </a>
+        </div>
       `;
     } else {
       badgeEl.innerHTML = `
@@ -1388,7 +1390,9 @@
 
   function clearAllInjections() {
     document.querySelectorAll(`.${BADGE_CLASS}`).forEach((el) => el.remove());
-    document.querySelectorAll(`.${HOST_CLASS}`).forEach((el) => el.classList.remove(HOST_CLASS));
+    document.querySelectorAll(`.${HOST_CLASS}, .${PADDED_CLASS}`).forEach((el) => {
+      el.classList.remove(HOST_CLASS, PADDED_CLASS);
+    });
     document.querySelectorAll(`.${OWNED_CARD_CLASS}, .${WANTED_CARD_CLASS}`).forEach((el) => {
       el.classList.remove(OWNED_CARD_CLASS, WANTED_CARD_CLASS);
       delete el.dataset.hbshTitle;
@@ -1425,13 +1429,15 @@
     const badgeEl = createBadgeElement(layout);
 
     if (insertPosition === 'afterend') {
-      if (layout !== 'store-detail' && mountEl.parentElement) {
-        mountEl.parentElement.classList.add(HOST_CLASS);
+      if (layout !== 'store-detail') {
+        mountEl.parentElement?.classList.add(HOST_CLASS);
+        cardEl.classList.add(PADDED_CLASS);
       }
       mountEl.insertAdjacentElement('afterend', badgeEl);
     } else {
       if (layout !== 'store-detail') {
         mountEl.classList.add(HOST_CLASS);
+        cardEl.classList.add(PADDED_CLASS);
       }
       mountEl.appendChild(badgeEl);
     }

@@ -2,6 +2,33 @@
 
 .hbsh-card-host {
   position: relative !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+.hbsh-card-host > button {
+  flex: 1 1 auto !important;
+  height: 100% !important;
+  align-items: stretch !important;
+}
+
+.hbsh-card-padded {
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100% !important;
+}
+
+.hbsh-card-padded[data-testid="bundle-item-card"] > div:last-child {
+  flex: 1 1 auto !important;
+  justify-content: space-between !important;
+}
+
+.hbsh-card-padded[data-testid="bundle-item-card"] > div:last-child > div:last-child {
+  padding-bottom: 38px !important;
+}
+
+.hbsh-card-padded:not([data-testid="bundle-item-card"]) {
+  padding-bottom: 38px !important;
 }
 
 .hbsh-badge {
@@ -38,29 +65,16 @@
   background: linear-gradient(135deg, #172c26 0%, #16232b 100%);
 }
 
-/* On-Card Overlay Mode (directly over game cover art, zero extra card height) */
+/* On-Card Overlay Mode: covers the entire card so controls sit in exact corners */
 .hbsh-badge.hbsh-mode-overlay {
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
+  inset: 0;
   z-index: 5;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   pointer-events: none;
-  overflow: hidden;
-  border-radius: 8px 8px 0 0;
-}
-
-.hbsh-badge.hbsh-mode-overlay.hbsh-layout-bundle-modern {
-  aspect-ratio: 358 / 201;
-}
-
-.hbsh-badge.hbsh-mode-overlay:not(.hbsh-layout-bundle-modern) {
-  bottom: 0;
-  height: 100%;
-  border-radius: inherit;
+  border-radius: 8px;
 }
 
 .hbsh-ov-top {
@@ -68,7 +82,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 6px;
-  padding: 7px 8px;
+  padding: 8px;
 }
 
 .hbsh-want-pill {
@@ -78,7 +92,7 @@
   gap: 5px;
   padding: 3px 8px 3px 6px;
   border-radius: 999px;
-  background: rgba(13, 21, 31, 0.84);
+  background: rgba(13, 21, 31, 0.86);
   backdrop-filter: blur(6px);
   border: 1px solid rgba(255, 255, 255, 0.24);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
@@ -87,18 +101,19 @@
   color: #e5eef5;
   cursor: pointer;
   user-select: none;
+  flex-shrink: 0;
   transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
 }
 
 .hbsh-want-pill:hover {
-  background: rgba(25, 36, 50, 0.94);
+  background: rgba(25, 36, 50, 0.95);
   border-color: rgba(250, 204, 21, 0.85);
   color: #fde047;
   transform: translateY(-1px);
 }
 
 .hbsh-want-pill.hbsh-want-checked {
-  background: rgba(34, 29, 10, 0.92);
+  background: rgba(34, 29, 10, 0.94);
   border-color: #facc15;
   color: #fde047;
   box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.35), 0 2px 10px rgba(0, 0, 0, 0.55);
@@ -113,18 +128,65 @@
   flex-shrink: 0;
 }
 
-.hbsh-ov-bottom {
+/* Top-Right Review Pill */
+.hbsh-review-pill {
   pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(13, 21, 31, 0.88);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(199, 213, 224, 0.25);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  text-decoration: none !important;
+  cursor: pointer;
+  max-width: 72%;
+  transition: border-color 0.15s ease, transform 0.12s ease, background 0.15s ease;
+}
+
+.hbsh-review-pill:hover {
+  background: rgba(20, 34, 50, 0.96);
+  transform: translateY(-1px);
+}
+
+.hbsh-review-pill-overwhelming {
+  border-color: rgba(102, 192, 244, 0.72);
+}
+
+.hbsh-review-pill-positive {
+  border-color: rgba(139, 197, 63, 0.65);
+}
+
+.hbsh-review-pill-mixed {
+  border-color: rgba(217, 160, 91, 0.65);
+}
+
+.hbsh-review-pill-negative {
+  border-color: rgba(224, 108, 101, 0.68);
+}
+
+/* Bottom-Right Bar: Ownership + Steam Price directly beneath MSRP inside the card */
+.hbsh-ov-bottom-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 3px 8px;
-  padding: 5px 8px;
-  background: linear-gradient(180deg, rgba(13, 21, 31, 0.8) 0%, rgba(13, 21, 31, 0.96) 100%);
-  backdrop-filter: blur(6px);
-  border-top: 1px solid rgba(102, 192, 244, 0.3);
-  color: #dce6f0 !important;
+  justify-content: flex-end;
+  gap: 5px 6px;
+  padding: 0 12px 9px 12px;
+  pointer-events: none;
+}
+
+.hbsh-ov-price-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(15, 25, 38, 0.92);
+  border: 1px solid rgba(102, 192, 244, 0.36);
+  color: #e5eef5 !important;
   text-decoration: none !important;
   transition: background 0.15s ease, border-color 0.15s ease;
 }
@@ -134,29 +196,12 @@
 }
 
 .hbsh-ov-link:hover {
-  background: linear-gradient(180deg, rgba(20, 34, 50, 0.9) 0%, rgba(15, 26, 39, 0.98) 100%);
-  border-top-color: rgba(102, 192, 244, 0.85);
-}
-
-.hbsh-state-owned .hbsh-ov-bottom {
-  border-top-color: rgba(92, 184, 92, 0.65);
-}
-
-.hbsh-state-wanted .hbsh-ov-bottom {
-  border-top-color: rgba(250, 204, 21, 0.78);
+  background: rgba(24, 41, 61, 0.98);
+  border-color: rgba(102, 192, 244, 0.85);
 }
 
 .hbsh-ov-loading {
-  justify-content: flex-start;
-  gap: 6px;
-}
-
-.hbsh-ov-review-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  margin-left: auto;
+  border-color: rgba(143, 152, 160, 0.28);
 }
 
 .hbsh-link {
