@@ -10,12 +10,13 @@ import {
   formatStoreBrowseReviews,
   isNonGameItem,
   normalizeTitle,
+  parseSteamSearchResultsHtml,
   pickBestSteamMatch,
   validateAndMergeSelectorConfig,
 } from './shared.js';
 
-const GAME_CACHE_PREFIX = 'hbsh_game_v4:';
-const LEGACY_CACHE_PREFIXES = ['hbsh_game:', 'hbsh_game_v2:', 'hbsh_game_v3:'];
+const GAME_CACHE_PREFIX = 'hbsh_game_v5:';
+const LEGACY_CACHE_PREFIXES = ['hbsh_game:', 'hbsh_game_v2:', 'hbsh_game_v3:', 'hbsh_game_v4:'];
 const USERDATA_CACHE_KEY = 'hbsh_steam_userdata';
 const RATES_CACHE_KEY = 'hbsh_fx_rates';
 const SELECTORS_CACHE_KEY = 'hbsh_selectors_cache';
@@ -281,40 +282,86 @@ async function getSteamLibrary(forceRefresh = false) {
   return inFlightLibrary;
 }
 
-async function searchSteamApp(rawTitle, countryCode) {
-  const queries = buildSearchQueries(rawTitle);
-  let hadSuccessfulResponse = false;
-  let lastError = null;
+async function searchSteamResultsFallback(rawTitle, queries, countryCode) {
+  const hasCjk = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(rawTitle);
+  const lang = hasCjk ? 'tchinese' : 'english';
 
-  for (let qi = 0; qi < queries.length; qi++) {
+  // Try top 2 query variants on Steam's full /search/results endpoint (supports CJK + ignore_preferences=1)
+  for (let qi = 0; qi < Math.min(2, queries.length); qi++) {
     const query = queries[qi];
     const url =
-      `https://store.steampowered.com/api/storesearch/` +
-      `?term=${encodeURIComponent(query)}&l=english&cc=${encodeURIComponent(countryCode)}`;
+      `https://store.steampowered.com/search/results/` +
+      `?term=${encodeURIComponent(query)}&l=${lang}&cc=${encodeURIComponent(countryCode)}` +
+      `&ignore_preferences=1&infinite=1`;
     try {
-      // Omit Steam session cookies so the user's Chinese account language or store filters
-      // never override `l=english` or hide games during title lookup.
       const data = await fetchJsonWithRetry(
         url,
         {
           method: 'GET',
           credentials: 'omit',
-          headers: {
-            'Accept-Language': 'en-US,en;q=0.9',
-          },
         },
-        2
+        1
       );
-      hadSuccessfulResponse = true;
-      const match = pickBestSteamMatch(rawTitle, data?.items || [], {
-        allowLocalizedTopMatch: qi <= 1,
-      });
+      const items = parseSteamSearchResultsHtml(data?.results_html || '');
+      const match = pickBestSteamMatch(rawTitle, items, { allowLocalizedTopMatch: true });
       if (match) {
-        return { match, hadError: false };
+        return { match, hadSuccess: true };
       }
-    } catch (err) {
-      lastError = err;
+      if (data && data.success === 1) {
+        return { match: null, hadSuccess: true };
+      }
+    } catch {
+      // Try next variant
     }
+  }
+  return { match: null, hadSuccess: false };
+}
+
+async function searchSteamApp(rawTitle, countryCode) {
+  const queries = buildSearchQueries(rawTitle);
+  const hasCjk = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(rawTitle);
+  let hadSuccessfulResponse = false;
+  let lastError = null;
+
+  // Step 1: Fast JSON storesearch API (skip directly to full search if title is CJK-translated)
+  if (!hasCjk) {
+    for (let qi = 0; qi < queries.length; qi++) {
+      const query = queries[qi];
+      const url =
+        `https://store.steampowered.com/api/storesearch/` +
+        `?term=${encodeURIComponent(query)}&l=english&cc=${encodeURIComponent(countryCode)}`;
+      try {
+        const data = await fetchJsonWithRetry(
+          url,
+          {
+            method: 'GET',
+            credentials: 'omit',
+            headers: {
+              'Accept-Language': 'en-US,en;q=0.9',
+            },
+          },
+          2
+        );
+        hadSuccessfulResponse = true;
+        const match = pickBestSteamMatch(rawTitle, data?.items || [], {
+          allowLocalizedTopMatch: qi <= 1,
+        });
+        if (match) {
+          return { match, hadError: false };
+        }
+      } catch (err) {
+        lastError = err;
+      }
+    }
+  }
+
+  // Step 2: Full Steam search fallback (handles CJK / translated titles, mature titles, and store aliases)
+  const fallbackRes = await searchSteamResultsFallback(rawTitle, queries, countryCode);
+  if (fallbackRes.hadSuccess) {
+    hadSuccessfulResponse = true;
+  }
+  if (fallbackRes.match) {
+    return { match: fallbackRes.match, hadError: false };
   }
 
   return {

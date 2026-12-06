@@ -49,6 +49,9 @@ const PLATFORM_TAG_REGEX =
 const SOUNDTRACK_OR_EXTRA_REGEX =
   /\b(soundtrack|ost|art\s*book|artbook|demo|playtest|dedicated\s+server|sdk|beta|trial|wallpaper|comic|bonus\s+content|season\s+pass|upgrade|skin\s+pack)\b/i;
 
+const DLC_PACK_REGEX =
+  /\b(pack|dlc|expansion|outfit|costume|supporter|cosmetic|bundle)\b/i;
+
 const REVIEW_DESC_ZH_MAP = {
   'Overwhelmingly Positive': '壓倒性好評',
   'Very Positive': '極度好評',
@@ -258,6 +261,7 @@ export function pickBestSteamMatch(rawTitle, items, { allowLocalizedTopMatch = f
   if (normQueries.length === 0) return null;
 
   const queryWantsExtra = SOUNDTRACK_OR_EXTRA_REGEX.test(rawTitle);
+  const queryWantsDlcPack = DLC_PACK_REGEX.test(rawTitle);
   const primaryQuery = normQueries[0];
 
   let bestItem = null;
@@ -310,6 +314,11 @@ export function pickBestSteamMatch(rawTitle, items, { allowLocalizedTopMatch = f
       score -= 0.45;
     }
 
+    // Penalize DLC packs/expansions when searching for a base game (e.g. "V Rising" vs "V Rising - Eternal Dominance Pack")
+    if (!queryWantsDlcPack && DLC_PACK_REGEX.test(item.name)) {
+      score -= 0.42;
+    }
+
     // Number mismatch penalty (e.g. "Borderlands 2" vs "Borderlands 3")
     const qNums = primaryQuery.match(/\b\d+\b/g) || [];
     const primaryCand = candidateVariants[0];
@@ -354,6 +363,46 @@ export function pickBestSteamMatch(rawTitle, items, { allowLocalizedTopMatch = f
     ...bestItem,
     matchScore: Number(bestScore.toFixed(3)),
   };
+}
+
+function decodeHtmlEntities(str) {
+  return String(str || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&trade;/gi, '™')
+    .replace(/&reg;/gi, '®')
+    .replace(/&#(\d+);/g, (_m, dec) => String.fromCharCode(Number(dec)))
+    .trim();
+}
+
+/**
+ * Parse Steam /search/results/?infinite=1 HTML rows into storesearch-compatible items.
+ * Supports CJK/localized search terms and respects ignore_preferences=1.
+ */
+export function parseSteamSearchResultsHtml(html) {
+  if (!html || typeof html !== 'string') return [];
+  const items = [];
+  const seenIds = new Set();
+
+  // Match each search_result_row anchor with data-ds-appid and inner <span class="title">
+  const rowRegex =
+    /<a\b[^>]*data-ds-appid="(\d+)"[^>]*>[\s\S]*?<span\s+class="title">([\s\S]*?)<\/span>/gi;
+
+  for (const m of html.matchAll(rowRegex)) {
+    const id = Number(m[1]);
+    if (!id || seenIds.has(id)) continue;
+    const rawName = m[2].replace(/<[^>]+>/g, '');
+    const name = decodeHtmlEntities(rawName);
+    if (!name) continue;
+    seenIds.add(id);
+    items.push({ id, type: 'app', name });
+    if (items.length >= 12) break;
+  }
+
+  return items;
 }
 
 /**

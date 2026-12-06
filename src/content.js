@@ -159,6 +159,8 @@
 
   // Map<normalizedTitle, steamAppId> extracted from Humble embedded JSON
   let embeddedAppIdMap = new Map();
+  // Map<productMediaFilename, originalUntranslatedTitle> from Next.js RSC scripts (immune to Chrome Translate!)
+  let imageHashToTitleMap = new Map();
   // Map<Element, { title, data, cardEl, badgeEl }>
   const trackedItems = new Map();
 
@@ -505,10 +507,25 @@
       }
     }
 
-    // Also inspect Next.js App Router flight scripts for explicit Steam links next to game titles
+    // Also inspect Next.js App Router flight scripts for explicit Steam links & untranslated titles
+    const hashMap = new Map();
     const nextScripts = document.querySelectorAll('script:not([src])');
     for (const sc of nextScripts) {
       const text = sc.textContent || '';
+
+      if (text.includes('thumbnailImageUrl') && text.includes('product-media/')) {
+        const unescaped = text.replace(/\\"/g, '"');
+        const pairRegex =
+          /"title":"([^"]{2,160})","thumbnailImageUrl":"[^"]*product-media\/([A-Za-z0-9._-]+)"/g;
+        for (const pm of unescaped.matchAll(pairRegex)) {
+          const origTitle = pm[1].trim();
+          const hash = pm[2];
+          if (origTitle && hash && !hashMap.has(hash)) {
+            hashMap.set(hash, origTitle);
+          }
+        }
+      }
+
       if (!text.includes('steampowered.com/app/')) continue;
       const matches = text.matchAll(/steampowered\.com\/app\/(\d+)\/([A-Za-z0-9_%-]+)/gi);
       for (const m of matches) {
@@ -528,6 +545,18 @@
     }
 
     embeddedAppIdMap = map;
+    if (hashMap.size > 0) {
+      imageHashToTitleMap = hashMap;
+    }
+  }
+
+  function extractProductMediaHash(cardEl) {
+    if (!cardEl) return null;
+    const img = cardEl.querySelector('img[src], img[srcset]');
+    if (!img) return null;
+    const rawUrl = `${img.getAttribute('src') || ''} ${img.getAttribute('srcset') || ''}`;
+    const m = rawUrl.match(/product-media(?:%2F|\/)([A-Za-z0-9._-]+)/i);
+    return m ? m[1] : null;
   }
 
   /**
@@ -579,7 +608,9 @@
 
       const thumbImg = safeQuerySelector(card, modernCfg.titleImg);
       const titleEl = safeQuerySelector(card, modernCfg.titleText);
-      const title = thumbImg?.getAttribute('alt') || titleEl?.textContent || '';
+      const mediaHash = extractProductMediaHash(card);
+      const originalTitle = mediaHash ? imageHashToTitleMap.get(mediaHash) : null;
+      const title = originalTitle || thumbImg?.getAttribute('alt') || titleEl?.textContent || '';
 
       // Mount outside the wrapping <button> (inside its <li> parent) so links work cleanly
       const wrapperButton = card.closest('button');

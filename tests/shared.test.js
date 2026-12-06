@@ -16,6 +16,7 @@ import {
   isNonGameItem,
   normalizeTitle,
   parsePriceText,
+  parseSteamSearchResultsHtml,
   pickBestSteamMatch,
   validateAndMergeSelectorConfig,
 } from '../src/shared.js';
@@ -96,10 +97,29 @@ describe('pickBestSteamMatch', () => {
       [
         { id: 1604030, type: 'app', name: '夜族崛起' },
         { id: 1999270, type: 'app', name: 'V Rising Soundtrack' },
+        { id: 3604340, type: 'app', name: 'V Rising - Eternal Dominance Pack' },
       ],
       { allowLocalizedTopMatch: true }
     );
     assert.equal(vRisingLocalized?.id, 1604030);
+  });
+
+  it('parses Steam /search/results HTML rows for CJK and English fallback search', () => {
+    const html = `
+      <a href="https://store.steampowered.com/app/1604030/" data-ds-appid="1604030" class="search_result_row">
+        <div class="search_name"><span class="title">夜族崛起</span></div>
+      </a>
+      <a href="https://store.steampowered.com/app/2933130/" data-ds-appid="2933130" class="search_result_row">
+        <div class="search_name"><span class="title">The Lord of the Rings: Return to Moria&trade;</span></div>
+      </a>
+    `;
+    const items = parseSteamSearchResultsHtml(html);
+    assert.equal(items.length, 2);
+    assert.deepEqual(items[0], { id: 1604030, type: 'app', name: '夜族崛起' });
+    assert.equal(items[1].name, 'The Lord of the Rings: Return to Moria™');
+
+    const matchZh = pickBestSteamMatch('夜族崛起', items, { allowLocalizedTopMatch: true });
+    assert.equal(matchZh?.id, 1604030);
   });
 
   it('returns null when results are unrelated', () => {
