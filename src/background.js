@@ -1,6 +1,8 @@
 import {
+  DEFAULT_SELECTOR_CONFIG,
   DEFAULT_SETTINGS,
   FALLBACK_USD_RATES,
+  SELECTORS_REMOTE_URL,
   buildSearchQueries,
   formatHistogramReviews,
   formatReviewSummary,
@@ -9,15 +11,18 @@ import {
   isNonGameItem,
   normalizeTitle,
   pickBestSteamMatch,
+  validateAndMergeSelectorConfig,
 } from './shared.js';
 
 const GAME_CACHE_PREFIX = 'hbsh_game_v3:';
 const LEGACY_CACHE_PREFIXES = ['hbsh_game:', 'hbsh_game_v2:'];
 const USERDATA_CACHE_KEY = 'hbsh_steam_userdata';
 const RATES_CACHE_KEY = 'hbsh_fx_rates';
+const SELECTORS_CACHE_KEY = 'hbsh_selectors_cache';
 const SETTINGS_KEY = 'hbsh_settings';
 const USERDATA_TTL_MS = 15 * 60 * 1000; // 15 minutes
 const RATES_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+const SELECTORS_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const NOT_FOUND_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 const MAX_CACHE_ENTRIES = 600;
 const MAX_CONCURRENCY = 4;
@@ -55,6 +60,51 @@ function enqueueTask(fn) {
 const inFlightGames = new Map();
 let inFlightLibrary = null;
 let inFlightRates = null;
+let inFlightSelectors = null;
+
+async function getSelectorConfig(forceRefresh = false) {
+  if (!forceRefresh) {
+    const cached = await chrome.storage.local.get(SELECTORS_CACHE_KEY);
+    const entry = cached[SELECTORS_CACHE_KEY];
+    if (entry && entry.config && Date.now() - entry.fetchedAt < SELECTORS_TTL_MS) {
+      return entry;
+    }
+  }
+
+  if (inFlightSelectors && !forceRefresh) return inFlightSelectors;
+
+  inFlightSelectors = (async () => {
+    try {
+      const remote = await fetchJsonWithRetry(
+        `${SELECTORS_REMOTE_URL}?t=${Math.floor(Date.now() / 60000)}`,
+        { method: 'GET', cache: 'no-store' },
+        0
+      );
+      const config = validateAndMergeSelectorConfig(remote);
+      const entry = {
+        config,
+        source: 'remote',
+        fetchedAt: Date.now(),
+      };
+      await chrome.storage.local.set({ [SELECTORS_CACHE_KEY]: entry });
+      return entry;
+    } catch {
+      const cached = await chrome.storage.local.get(SELECTORS_CACHE_KEY);
+      if (cached[SELECTORS_CACHE_KEY]?.config) {
+        return cached[SELECTORS_CACHE_KEY];
+      }
+      return {
+        config: validateAndMergeSelectorConfig(DEFAULT_SELECTOR_CONFIG),
+        source: 'builtin',
+        fetchedAt: Date.now(),
+      };
+    }
+  })().finally(() => {
+    inFlightSelectors = null;
+  });
+
+  return inFlightSelectors;
+}
 
 async function getExchangeRates() {
   const cached = await chrome.storage.local.get(RATES_CACHE_KEY);
@@ -482,12 +532,36 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   (async () => {
     switch (message.type) {
       case 'GET_SETTINGS': {
-        const [settings, library, rates] = await Promise.all([
+        const [settings, library, rates, selectorsEntry] = await Promise.all([
           getSettings(),
           getSteamLibrary(false),
           getExchangeRates(),
+          getSelectorConfig(false),
         ]);
-        return { settings, library, rates };
+        return {
+          settings,
+          library,
+          rates,
+          selectors: selectorsEntry.config,
+          selectorsMeta: {
+            source: selectorsEntry.source,
+            updatedAt: selectorsEntry.config.updatedAt,
+            fetchedAt: selectorsEntry.fetchedAt,
+          },
+        };
+      }
+
+      case 'REFRESH_SELECTORS': {
+        const selectorsEntry = await getSelectorConfig(true);
+        return {
+          ok: true,
+          selectors: selectorsEntry.config,
+          selectorsMeta: {
+            source: selectorsEntry.source,
+            updatedAt: selectorsEntry.config.updatedAt,
+            fetchedAt: selectorsEntry.fetchedAt,
+          },
+        };
       }
 
       case 'GET_EXCHANGE_RATES': {

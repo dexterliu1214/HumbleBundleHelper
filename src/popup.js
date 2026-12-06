@@ -13,6 +13,8 @@ const steamId64Input = document.getElementById('steamId64');
 const saveApiBtn = document.getElementById('saveApiBtn');
 const cacheStatsEl = document.getElementById('cacheStats');
 const clearCacheBtn = document.getElementById('clearCacheBtn');
+const selectorsMetaEl = document.getElementById('selectorsMeta');
+const refreshSelectorsBtn = document.getElementById('refreshSelectorsBtn');
 const toastEl = document.getElementById('toast');
 
 let toastTimer = null;
@@ -86,6 +88,16 @@ async function savePartialSettings(payload, refreshLibrary = false) {
   return res;
 }
 
+function renderSelectorsMeta(meta) {
+  if (!selectorsMetaEl) return;
+  if (!meta) {
+    selectorsMetaEl.textContent = '使用內建預設規則';
+    return;
+  }
+  const srcText = meta.source === 'remote' ? 'GitHub 雲端規則' : '內建預設規則';
+  selectorsMetaEl.textContent = `${srcText}（版本 ${meta.updatedAt || '預設'}）`;
+}
+
 async function initPopup() {
   populateRegions();
 
@@ -100,6 +112,7 @@ async function initPopup() {
   steamId64Input.value = settings.steamId64 || '';
 
   renderLibraryStatus(res?.library);
+  renderSelectorsMeta(res?.selectorsMeta);
   await refreshCacheStats();
 }
 
@@ -174,6 +187,23 @@ clearCacheBtn.addEventListener('click', async () => {
     showToast(`已清除 ${res?.cleared ?? 0} 筆快取`);
   } finally {
     clearCacheBtn.disabled = false;
+  }
+});
+
+refreshSelectorsBtn?.addEventListener('click', async () => {
+  refreshSelectorsBtn.disabled = true;
+  refreshSelectorsBtn.textContent = '更新中...';
+  try {
+    const res = await chrome.runtime.sendMessage({ type: 'REFRESH_SELECTORS' });
+    renderSelectorsMeta(res?.selectorsMeta);
+    showToast(
+      res?.selectorsMeta?.source === 'remote'
+        ? `已同步最新規則 (${res.selectorsMeta.updatedAt})`
+        : '暫時無法連線 GitHub，維持現有規則'
+    );
+  } finally {
+    refreshSelectorsBtn.disabled = false;
+    refreshSelectorsBtn.textContent = '更新規則';
   }
 });
 

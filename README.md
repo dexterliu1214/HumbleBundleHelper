@@ -13,6 +13,7 @@
   - 每張遊戲卡片下方皆可勾選「想要」，並提供「全選未擁有 / 選願望清單 / 清除」快捷鈕。
   - 自動偵測目前選擇的 Humble Bundle 檔位價格並依匯率換算成你的 Steam 幣別（也可手動微調金額），即時給出四級購買建議（🔥 超級划算 / ✅ 值得入手 / 🤔 普通可等特價 / ❌ 不划算單買更省）。
 - **支援頁面**：Humble Game Bundles（含新版 Next.js 頁面與舊版）、Humble Choice、Humble Store。
+- **抗改版自動熱修復**：內建結構啟發式備援，並每 24 小時自動同步本專案的 [`selectors.json`](selectors.json) 選擇器規則（純 JSON、不含程式碼），若 Humble 改版無需重新下載 ZIP 即可熱修復，同時搭配 GitHub Actions 每日自動巡檢。
 - **隱私友善**：無任何後端追蹤伺服器，所有查詢與快取僅在瀏覽器本機執行（詳見 [PRIVACY.md](PRIVACY.md)）。
 
 ---
@@ -51,6 +52,9 @@ git clone https://github.com/dexterliu1214/HumbleBundleHelper.git
 ```bash
 # 執行單元測試（需要 Node.js 18+）
 npm test
+
+# 測試線上 Humble Bundle DOM 與 Steam API 健康度
+npm run health-check
 
 # 打包純淨的擴充功能 Release ZIP 到 dist/
 npm run package

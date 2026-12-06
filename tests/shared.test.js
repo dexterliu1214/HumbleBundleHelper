@@ -1,7 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
+import fs from 'node:fs';
 import {
+  DEFAULT_SELECTOR_CONFIG,
   buildSearchQueries,
   convertCurrency,
   evaluateBundleValue,
@@ -15,6 +17,7 @@ import {
   normalizeTitle,
   parsePriceText,
   pickBestSteamMatch,
+  validateAndMergeSelectorConfig,
 } from '../src/shared.js';
 
 describe('isNonGameItem', () => {
@@ -306,5 +309,30 @@ describe('bundle value evaluation', () => {
     assert.equal(res.verdict, 'poor');
     assert.ok(res.warning.includes('偏低'));
     assert.ok(res.warning.includes('已擁有'));
+  });
+});
+
+describe('remote selector config validation', () => {
+  it('validates repo selectors.json cleanly', () => {
+    const raw = JSON.parse(fs.readFileSync(new URL('../selectors.json', import.meta.url), 'utf8'));
+    const merged = validateAndMergeSelectorConfig(raw);
+    assert.deepEqual(merged.modernBundle.card, raw.modernBundle.card);
+    assert.deepEqual(merged.pricing.activeTierRadio, raw.pricing.activeTierRadio);
+  });
+
+  it('falls back safely when remote config is malformed or partial', () => {
+    const mergedNull = validateAndMergeSelectorConfig(null);
+    assert.deepEqual(mergedNull, DEFAULT_SELECTOR_CONFIG);
+
+    const mergedPartial = validateAndMergeSelectorConfig({
+      updatedAt: '2027-01-01',
+      modernBundle: {
+        card: ['[data-testid="new-card"]', 123, ''],
+      },
+    });
+    assert.equal(mergedPartial.updatedAt, '2027-01-01');
+    assert.deepEqual(mergedPartial.modernBundle.card, ['[data-testid="new-card"]']);
+    assert.deepEqual(mergedPartial.modernBundle.titleImg, DEFAULT_SELECTOR_CONFIG.modernBundle.titleImg);
+    assert.deepEqual(mergedPartial.pricing, DEFAULT_SELECTOR_CONFIG.pricing);
   });
 });

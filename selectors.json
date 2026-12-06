@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-06",
+  "modernBundle": {
+    "card": [
+      "[data-testid=\"bundle-item-card\"]"
+    ],
+    "titleImg": [
+      "[data-testid=\"product-thumbnail\"] img[alt]",
+      "img[alt]"
+    ],
+    "titleText": [
+      ".line-clamp-2",
+      ".font-extrabold",
+      "h2",
+      "h3"
+    ],
+    "steamIcon": [
+      "[aria-label=\"Steam\"]",
+      "[data-testid=\"platform-icons\"] [aria-label*=\"Steam\" i]"
+    ]
+  },
+  "legacyBundle": {
+    "card": [
+      ".tier-item-view",
+      ".desktop-tier-item-view",
+      "[data-component=\"mosaic-product-item\"]"
+    ],
+    "title": [
+      ".item-title",
+      ".item-title-text",
+      ".tier-item-title",
+      "[class*=\"item-title\"]"
+    ],
+    "mount": [
+      ".item-details",
+      ".tier-item-details",
+      ".item-title-container"
+    ]
+  },
+  "choice": {
+    "card": [
+      ".content-choice",
+      ".js-content-choice"
+    ],
+    "title": [
+      ".content-choice-title",
+      "[class*=\"choice-title\"]"
+    ],
+    "mount": [
+      ".content-choice-title-container",
+      ".title-and-delivery-methods"
+    ]
+  },
+  "store": {
+    "card": [
+      ".entity-block-container",
+      ".entity"
+    ],
+    "title": [
+      ".entity-title"
+    ],
+    "mount": [
+      ".entity-meta"
+    ],
+    "detailHeading": [
+      ".human_name-view",
+      "h1.human_name-view",
+      ".product-header-view h1",
+      "[data-entity-kind=\"product\"] h1"
+    ]
+  },
+  "pricing": {
+    "customTierActive": [
+      "[data-testid=\"bundle-custom-tier\"][data-state=\"on\"]"
+    ],
+    "activeTierRadio": [
+      "button[role=\"radio\"][aria-checked=\"true\"]",
+      "button[role=\"radio\"][data-state=\"on\"]"
+    ],
+    "anyTierRadio": [
+      "button[role=\"radio\"][aria-label*=\"for \"]"
+    ],
+    "legacyTier": [
+      ".js-tier-selection.selected",
+      ".tier-header",
+      ".choice-price",
+      ".membership-price"
+    ]
+  }
+}

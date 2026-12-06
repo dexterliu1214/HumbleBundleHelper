@@ -608,6 +608,95 @@ export function formatStoreBrowseReviews(reviewsObj) {
   };
 }
 
+export const SELECTORS_REMOTE_URL =
+  'https://raw.githubusercontent.com/dexterliu1214/HumbleBundleHelper/main/selectors.json';
+
+export const DEFAULT_SELECTOR_CONFIG = {
+  schemaVersion: 1,
+  updatedAt: '2026-12-06',
+  modernBundle: {
+    card: ['[data-testid="bundle-item-card"]'],
+    titleImg: ['[data-testid="product-thumbnail"] img[alt]', 'img[alt]'],
+    titleText: ['.line-clamp-2', '.font-extrabold', 'h2', 'h3'],
+    steamIcon: ['[aria-label="Steam"]', '[data-testid="platform-icons"] [aria-label*="Steam" i]'],
+  },
+  legacyBundle: {
+    card: ['.tier-item-view', '.desktop-tier-item-view', '[data-component="mosaic-product-item"]'],
+    title: ['.item-title', '.item-title-text', '.tier-item-title', '[class*="item-title"]'],
+    mount: ['.item-details', '.tier-item-details', '.item-title-container'],
+  },
+  choice: {
+    card: ['.content-choice', '.js-content-choice'],
+    title: ['.content-choice-title', '[class*="choice-title"]'],
+    mount: ['.content-choice-title-container', '.title-and-delivery-methods'],
+  },
+  store: {
+    card: ['.entity-block-container', '.entity'],
+    title: ['.entity-title'],
+    mount: ['.entity-meta'],
+    detailHeading: [
+      '.human_name-view',
+      'h1.human_name-view',
+      '.product-header-view h1',
+      '[data-entity-kind="product"] h1',
+    ],
+  },
+  pricing: {
+    customTierActive: ['[data-testid="bundle-custom-tier"][data-state="on"]'],
+    activeTierRadio: [
+      'button[role="radio"][aria-checked="true"]',
+      'button[role="radio"][data-state="on"]',
+    ],
+    anyTierRadio: ['button[role="radio"][aria-label*="for "]'],
+    legacyTier: ['.js-tier-selection.selected', '.tier-header', '.choice-price', '.membership-price'],
+  },
+};
+
+function sanitizeSelectorList(candidate, fallback) {
+  if (!Array.isArray(candidate)) return [...fallback];
+  const cleaned = candidate
+    .filter((s) => typeof s === 'string')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0 && s.length <= 200);
+  return cleaned.length > 0 ? cleaned : [...fallback];
+}
+
+/**
+ * Validate remote selectors.json and safely merge over DEFAULT_SELECTOR_CONFIG.
+ * Malformed or partial remote configs gracefully fall back per field.
+ */
+export function validateAndMergeSelectorConfig(remote) {
+  const base = DEFAULT_SELECTOR_CONFIG;
+  if (!remote || typeof remote !== 'object' || Array.isArray(remote)) {
+    return structuredClone(base);
+  }
+
+  const mergeGroup = (groupKey) => {
+    const baseGroup = base[groupKey];
+    const remoteGroup =
+      remote[groupKey] && typeof remote[groupKey] === 'object' ? remote[groupKey] : {};
+    const merged = {};
+    for (const field of Object.keys(baseGroup)) {
+      merged[field] = sanitizeSelectorList(remoteGroup[field], baseGroup[field]);
+    }
+    return merged;
+  };
+
+  return {
+    schemaVersion:
+      typeof remote.schemaVersion === 'number' ? remote.schemaVersion : base.schemaVersion,
+    updatedAt:
+      typeof remote.updatedAt === 'string' && remote.updatedAt.trim()
+        ? remote.updatedAt.trim()
+        : base.updatedAt,
+    modernBundle: mergeGroup('modernBundle'),
+    legacyBundle: mergeGroup('legacyBundle'),
+    choice: mergeGroup('choice'),
+    store: mergeGroup('store'),
+    pricing: mergeGroup('pricing'),
+  };
+}
+
 export const FALLBACK_USD_RATES = {
   USD: 1,
   TWD: 32.5,

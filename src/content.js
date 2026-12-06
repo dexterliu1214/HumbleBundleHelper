@@ -70,6 +70,82 @@
 
   let exchangeRates = { ...FALLBACK_USD_RATES };
 
+  let selectorConfig = {
+    schemaVersion: 1,
+    updatedAt: '2026-12-06',
+    modernBundle: {
+      card: ['[data-testid="bundle-item-card"]'],
+      titleImg: ['[data-testid="product-thumbnail"] img[alt]', 'img[alt]'],
+      titleText: ['.line-clamp-2', '.font-extrabold', 'h2', 'h3'],
+      steamIcon: ['[aria-label="Steam"]', '[data-testid="platform-icons"] [aria-label*="Steam" i]'],
+    },
+    legacyBundle: {
+      card: ['.tier-item-view', '.desktop-tier-item-view', '[data-component="mosaic-product-item"]'],
+      title: ['.item-title', '.item-title-text', '.tier-item-title', '[class*="item-title"]'],
+      mount: ['.item-details', '.tier-item-details', '.item-title-container'],
+    },
+    choice: {
+      card: ['.content-choice', '.js-content-choice'],
+      title: ['.content-choice-title', '[class*="choice-title"]'],
+      mount: ['.content-choice-title-container', '.title-and-delivery-methods'],
+    },
+    store: {
+      card: ['.entity-block-container', '.entity'],
+      title: ['.entity-title'],
+      mount: ['.entity-meta'],
+      detailHeading: [
+        '.human_name-view',
+        'h1.human_name-view',
+        '.product-header-view h1',
+        '[data-entity-kind="product"] h1',
+      ],
+    },
+    pricing: {
+      customTierActive: ['[data-testid="bundle-custom-tier"][data-state="on"]'],
+      activeTierRadio: [
+        'button[role="radio"][aria-checked="true"]',
+        'button[role="radio"][data-state="on"]',
+      ],
+      anyTierRadio: ['button[role="radio"][aria-label*="for "]'],
+      legacyTier: ['.js-tier-selection.selected', '.tier-header', '.choice-price', '.membership-price'],
+    },
+  };
+
+  function safeQuerySelector(root, selectors) {
+    if (!root || !Array.isArray(selectors)) return null;
+    for (const sel of selectors) {
+      if (typeof sel !== 'string' || !sel.trim()) continue;
+      try {
+        const el = root.querySelector(sel);
+        if (el) return el;
+      } catch {
+        // Ignore invalid selector from remote config
+      }
+    }
+    return null;
+  }
+
+  function safeQuerySelectorAll(root, selectors) {
+    if (!root || !Array.isArray(selectors)) return [];
+    const results = [];
+    const seen = new Set();
+    for (const sel of selectors) {
+      if (typeof sel !== 'string' || !sel.trim()) continue;
+      try {
+        const nodes = root.querySelectorAll(sel);
+        for (const node of nodes) {
+          if (!seen.has(node)) {
+            seen.add(node);
+            results.push(node);
+          }
+        }
+      } catch {
+        // Ignore invalid selector from remote config
+      }
+    }
+    return results;
+  }
+
   // Set<normalizedTitle> of games the user marked as "想要" on the current page
   let wantedKeys = new Set();
   // Detected Humble Bundle tier price: { amount, currency, label } | null
@@ -157,8 +233,10 @@
    * Detect currently selected Humble Bundle tier price from the page DOM.
    */
   function detectBundlePriceFromDom() {
+    const pricingCfg = selectorConfig.pricing;
+
     // 1. Modern Next.js Bundle custom tier when active
-    const customTierBtn = document.querySelector('[data-testid="bundle-custom-tier"][data-state="on"]');
+    const customTierBtn = safeQuerySelector(document, pricingCfg.customTierActive);
     if (customTierBtn) {
       const inputEl = document.querySelector('input[type="number"], input[inputmode="decimal"]');
       if (inputEl && Number(inputEl.value) > 0) {
@@ -172,9 +250,7 @@
     }
 
     // 2. Modern Next.js Bundle tier radio buttons (e.g. aria-label="9 items for $14.00")
-    const activeRadios = document.querySelectorAll(
-      'button[role="radio"][aria-checked="true"], button[role="radio"][data-state="on"]'
-    );
+    const activeRadios = safeQuerySelectorAll(document, pricingCfg.activeTierRadio);
     for (const btn of activeRadios) {
       const aria = btn.getAttribute('aria-label') || '';
       const fromAria = parsePriceFromText(aria);
@@ -200,7 +276,7 @@
     }
 
     // 3. Fallback: first available tier radio if none marked checked
-    const anyRadio = document.querySelector('button[role="radio"][aria-label*="for "]');
+    const anyRadio = safeQuerySelector(document, pricingCfg.anyTierRadio);
     if (anyRadio) {
       const parsed = parsePriceFromText(anyRadio.getAttribute('aria-label') || '');
       if (parsed) {
@@ -209,19 +285,11 @@
     }
 
     // 4. Legacy Humble Bundle / Humble Choice price selectors
-    const legacySelectors = [
-      '.js-tier-selection.selected',
-      '.tier-header',
-      '.choice-price',
-      '.membership-price',
-    ];
-    for (const sel of legacySelectors) {
-      const el = document.querySelector(sel);
-      if (el) {
-        const parsed = parsePriceFromText(el.textContent || '');
-        if (parsed) {
-          return { amount: parsed.amount, currency: parsed.currency, label: '目前方案' };
-        }
+    const legacyEl = safeQuerySelector(document, pricingCfg.legacyTier);
+    if (legacyEl) {
+      const parsed = parsePriceFromText(legacyEl.textContent || '');
+      if (parsed) {
+        return { amount: parsed.amount, currency: parsed.currency, label: '目前方案' };
       }
     }
 
@@ -495,19 +563,18 @@
     };
 
     // 1. Modern Next.js App Router Bundle pages (/games/*, /bundles/*, /software/*)
-    const modernBundleCards = document.querySelectorAll('[data-testid="bundle-item-card"]');
+    const modernCfg = selectorConfig.modernBundle;
+    const modernBundleCards = safeQuerySelectorAll(document, modernCfg.card);
     for (const card of modernBundleCards) {
       const bundleType = (card.getAttribute('data-bundle-type') || '').toLowerCase();
-      const hasSteamIcon = Boolean(
-        card.querySelector('[aria-label="Steam"], [data-testid="platform-icons"] [aria-label*="Steam" i]')
-      );
+      const hasSteamIcon = Boolean(safeQuerySelector(card, modernCfg.steamIcon));
       // Skip non-Steam book/comic cards; keep all games or any card redeemable on Steam
       if (bundleType && bundleType !== 'games' && !hasSteamIcon) {
         continue;
       }
 
-      const thumbImg = card.querySelector('[data-testid="product-thumbnail"] img[alt]');
-      const titleEl = card.querySelector('.line-clamp-2, .font-extrabold, h2, h3');
+      const thumbImg = safeQuerySelector(card, modernCfg.titleImg);
+      const titleEl = safeQuerySelector(card, modernCfg.titleText);
       const title = thumbImg?.getAttribute('alt') || titleEl?.textContent || '';
 
       // Mount outside the wrapping <button> (inside its <li> parent) so links work cleanly
@@ -520,34 +587,32 @@
     }
 
     // 2. Legacy Humble Game Bundle tier items (/games/*, /bundles/*)
-    const tierItems = document.querySelectorAll(
-      '.tier-item-view, .desktop-tier-item-view, [data-component="mosaic-product-item"]'
-    );
+    const legacyCfg = selectorConfig.legacyBundle;
+    const tierItems = safeQuerySelectorAll(document, legacyCfg.card);
     for (const card of tierItems) {
-      const titleEl = card.querySelector(
-        '.item-title, .item-title-text, .tier-item-title, [class*="item-title"]'
-      );
+      const titleEl = safeQuerySelector(card, legacyCfg.title);
       const title =
         titleEl?.textContent ||
         card.querySelector('img[alt]')?.getAttribute('alt') ||
         '';
       const mountEl =
-        card.querySelector('.item-details, .tier-item-details, .item-title-container') ||
+        safeQuerySelector(card, legacyCfg.mount) ||
         titleEl?.parentElement ||
         card;
       addItem(card, mountEl, title, 'bundle', 'append');
     }
 
     // 3. Humble Choice items (/membership/*)
-    const choiceItems = document.querySelectorAll('.content-choice, .js-content-choice');
+    const choiceCfg = selectorConfig.choice;
+    const choiceItems = safeQuerySelectorAll(document, choiceCfg.card);
     for (const card of choiceItems) {
-      const titleEl = card.querySelector('.content-choice-title, [class*="choice-title"]');
+      const titleEl = safeQuerySelector(card, choiceCfg.title);
       const title =
         titleEl?.textContent ||
         card.querySelector('img[alt]')?.getAttribute('alt') ||
         '';
       const mountEl =
-        card.querySelector('.content-choice-title-container, .title-and-delivery-methods') ||
+        safeQuerySelector(card, choiceCfg.mount) ||
         titleEl?.parentElement ||
         card;
       addItem(card, mountEl, title, 'choice', 'append');
@@ -555,28 +620,75 @@
 
     // 4. Humble Store product listing cards (/store/*)
     if (location.pathname.startsWith('/store')) {
-      const storeCards = document.querySelectorAll('.entity-block-container, .entity');
+      const storeCfg = selectorConfig.store;
+      const storeCards = safeQuerySelectorAll(document, storeCfg.card);
       for (const card of storeCards) {
         // Avoid matching nested containers
         if (card.closest('.entity-block-container') && card.closest('.entity-block-container') !== card) {
           continue;
         }
-        const titleEl = card.querySelector('.entity-title');
+        const titleEl = safeQuerySelector(card, storeCfg.title);
         if (!titleEl) continue;
-        const mountEl = card.querySelector('.entity-meta') || titleEl.parentElement || card;
+        const mountEl = safeQuerySelector(card, storeCfg.mount) || titleEl.parentElement || card;
         addItem(card, mountEl, titleEl.textContent, 'store-card', 'append');
       }
 
       // 5. Humble Store single product detail page
-      const detailHeading = document.querySelector(
-        '.human_name-view, h1.human_name-view, .product-header-view h1, [data-entity-kind="product"] h1'
-      );
+      const detailHeading = safeQuerySelector(document, storeCfg.detailHeading);
       if (detailHeading && !seenCards.has(detailHeading)) {
         const container =
           detailHeading.closest('.product-header-view, .showcase-info-view, .entity-details') ||
           detailHeading.parentElement;
         if (container) {
           addItem(detailHeading, detailHeading, detailHeading.textContent, 'store-detail', 'afterend');
+        }
+      }
+    }
+
+    // 6. Structural Heuristic Fallback: if Humble changed class names / data-testid on bundle/choice pages
+    const isBundleOrChoicePath =
+      location.pathname.startsWith('/games/') ||
+      location.pathname.startsWith('/bundles/') ||
+      location.pathname.startsWith('/membership');
+
+    if (found.length === 0 && isBundleOrChoicePath) {
+      const candidateLists = document.querySelectorAll('ul, [class*="grid"]');
+      for (const list of candidateLists) {
+        if (list.closest('header, nav, footer')) continue;
+        const children = Array.from(list.children).filter(
+          (el) => el instanceof Element && !el.classList.contains(BADGE_CLASS)
+        );
+        if (children.length < 3 || children.length > 60) continue;
+
+        const qualifying = [];
+        for (const child of children) {
+          const img = child.querySelector('img[alt]');
+          const alt = (img?.getAttribute('alt') || '').trim();
+          if (alt.length < 2 || alt.length > 120) continue;
+          if (/^(humble|charity|logo|icon|avatar|world central)/i.test(alt)) continue;
+
+          const text = child.textContent || '';
+          const hasSignal =
+            Boolean(child.querySelector('[aria-label*="Steam" i], button[aria-haspopup="dialog"]')) ||
+            /\bMSRP\b/i.test(text) ||
+            Boolean(parsePriceFromText(text));
+
+          if (hasSignal) {
+            qualifying.push({ child, title: alt });
+          }
+        }
+
+        // Only accept if at least 3 peer cards share this game-card structure
+        if (qualifying.length >= 3) {
+          for (const { child, title } of qualifying) {
+            const btn = child.querySelector(':scope > button');
+            if (btn) {
+              addItem(child, btn, title, 'bundle-modern', 'afterend');
+            } else {
+              addItem(child, child, title, 'bundle-modern', 'append');
+            }
+          }
+          break;
         }
       }
     }
@@ -1424,6 +1536,11 @@
       steamLibrary = changes.hbsh_steam_userdata.newValue;
       reapplyOwnershipToTrackedItems();
     }
+    if (areaName === 'local' && changes.hbsh_selectors_cache?.newValue?.config) {
+      selectorConfig = changes.hbsh_selectors_cache.newValue.config;
+      clearAllInjections();
+      scanPage(false);
+    }
     if (areaName === 'local' && changes.hbsh_cache_cleared_at?.newValue) {
       clearAllInjections();
       scanPage(true);
@@ -1446,6 +1563,9 @@
       }
       if (res?.rates) {
         exchangeRates = { ...FALLBACK_USD_RATES, ...res.rates };
+      }
+      if (res?.selectors) {
+        selectorConfig = res.selectors;
       }
     } catch {
       // Fall back to defaults if SW is temporarily waking up

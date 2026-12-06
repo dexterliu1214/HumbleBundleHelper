@@ -15,6 +15,7 @@
   - 若你在 Chrome 瀏覽器中已登入 `store.steampowered.com`，擴充功能會直接向 Steam 官方端點 `https://store.steampowered.com/dynamicstore/userdata/` 讀取你的已擁有 AppID 清單與願望清單，以在 Humble Bundle 頁面上標示「已擁有」與「願望清單」。
   - 若你在設定中自行填寫選用的 Steam Web API Key 與 SteamID64，這些設定僅儲存於你的瀏覽器 `chrome.storage`，僅用於向 Steam 官方 `api.steampowered.com` 查詢你擁有的遊戲清單。
 - **匯率資料**：向 `https://open.er-api.com/v6/latest/USD` 取得公開匯率以換算 Bundle 價格。此請求不包含任何使用者資訊。
+- **頁面解析規則**：每 24 小時向本開源專案的 `selectors.json`（`raw.githubusercontent.com`）讀取純 JSON CSS 選擇器設定檔以因應網站改版。此請求不包含任何使用者資訊，且不含任何遠端執行程式碼。
 
 ### 2. 資料儲存位置
 - 所有偏好設定（地區幣別、顯示選項、選用 API Key）與遊戲價格 / 遊戲庫快取皆**僅儲存在你的 Chrome 本機瀏覽器（`chrome.storage.local` / `chrome.storage.sync`）與分頁暫存（`sessionStorage`）**。
@@ -35,6 +36,7 @@
   - When you are signed in to `store.steampowered.com` in Chrome, the extension queries Steam's official endpoint `https://store.steampowered.com/dynamicstore/userdata/` directly from your browser to check which games you already own or have wishlisted.
   - If you optionally enter a Steam Web API Key and SteamID64 in the popup settings, they are stored strictly in your browser's `chrome.storage` and sent only to Steam's official API (`https://api.steampowered.com/`) to retrieve your owned games list.
 - **Exchange Rates**: Queries `https://open.er-api.com/v6/latest/USD` for public currency exchange rates. No user data is included in this request.
+- **Selector Rules**: Fetches the public `selectors.json` file (pure JSON CSS selectors, no executable code) from this repository on `raw.githubusercontent.com` once every 24 hours so DOM layout changes can be fixed without reinstalling. No user data is included in this request.
 
 ### 2. Data Storage & Sharing
 - All settings and cached game/library metadata remain strictly inside your browser (`chrome.storage.local`, `chrome.storage.sync`, and `sessionStorage`).

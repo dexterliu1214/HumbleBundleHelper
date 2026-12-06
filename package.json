@@ -6,6 +6,7 @@
   "description": "Chrome extension that displays Steam prices, review scores, and ownership status on Humble Bundle pages.",
   "scripts": {
     "test": "node --test tests/*.test.js",
+    "health-check": "node scripts/health-check.mjs",
     "package": "bash scripts/build-zip.sh"
   }
 }
