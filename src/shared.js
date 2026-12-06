@@ -1123,6 +1123,54 @@ export function matchEpicOwnership({ title = '', steamName = '' }, epicIndex) {
 }
 
 /**
+ * Normalize Metacritic score from Steam appdetails (metacritic object) or storesearch (metascore string).
+ */
+export function formatMetacritic({
+  metacriticData = null,
+  appDetails = null,
+  searchMetascore = null,
+  title = '',
+} = {}) {
+  const mcObj = metacriticData || appDetails?.metacritic || null;
+  let score = null;
+
+  if (mcObj && mcObj.score !== undefined && mcObj.score !== null && mcObj.score !== '') {
+    const n = Number(mcObj.score);
+    if (!Number.isNaN(n) && n > 0 && n <= 100) {
+      score = Math.round(n);
+    }
+  }
+
+  if (score === null && searchMetascore !== undefined && searchMetascore !== null && searchMetascore !== '') {
+    const n = Number(searchMetascore);
+    if (!Number.isNaN(n) && n > 0 && n <= 100) {
+      score = Math.round(n);
+    }
+  }
+
+  if (score === null) {
+    return {
+      available: false,
+      score: null,
+      url: null,
+      tier: 'none',
+    };
+  }
+
+  const tier = score >= 75 ? 'high' : score >= 50 ? 'medium' : 'low';
+  const url =
+    (typeof mcObj?.url === 'string' && mcObj.url.startsWith('http') ? mcObj.url : null) ||
+    (title ? `https://www.metacritic.com/search/${encodeURIComponent(title)}/` : 'https://www.metacritic.com/');
+
+  return {
+    available: true,
+    score,
+    url,
+    tier,
+  };
+}
+
+/**
  * Fallback: compute review summary from Steam's appreviewhistogram rollups.
  */
 export function formatHistogramReviews(histogramData) {

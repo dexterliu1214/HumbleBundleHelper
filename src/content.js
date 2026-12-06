@@ -919,6 +919,15 @@
       `;
     }
 
+    // Metacritic markup (only shown when a Metascore exists)
+    const mc = data.metacritic || {};
+    const mcBadgeHtml = mc.available
+      ? `<a class="hbsh-mc-pill hbsh-mc-${escapeHtml(mc.tier || 'high')}" href="${escapeHtml(mc.url || 'https://www.metacritic.com/')}" target="_blank" rel="noopener noreferrer" title="Metacritic 媒體評分：${mc.score} / 100（點擊查看 Metacritic）">
+          <span class="hbsh-mc-tag">MC</span>
+          <span class="hbsh-mc-score">${mc.score}</span>
+        </a>`
+      : '';
+
     // Detailed hover tooltip
     const tooltipLines = [`Steam 對應遊戲：${data.steamName}`];
     if (price.available) {
@@ -932,6 +941,9 @@
       tooltipLines.push(
         `Steam 評價：${review.percent}% ${review.labelZh}（好評 ${review.totalPositive.toLocaleString()} / 總計 ${review.totalReviews.toLocaleString()}）`
       );
+    }
+    if (mc.available) {
+      tooltipLines.push(`Metacritic 評分：${mc.score} / 100`);
     }
     if (data.steamLoggedIn) {
       tooltipLines.push(
@@ -957,6 +969,7 @@
       const tooltipAttr = escapeHtml(tooltipLines.join('\n'));
       badgeEl.innerHTML = `
         <div class="hbsh-ov-top">
+          ${mcBadgeHtml}
           <a class="hbsh-review-pill hbsh-review-pill-${escapeHtml(review.tier || 'none')}" href="${escapeHtml(data.storeUrl)}" target="_blank" rel="noopener noreferrer" title="${tooltipAttr}">
             ${reviewHtml}
           </a>
@@ -977,6 +990,9 @@
         </div>
       `;
     } else {
+      const mcInlineHtml = mc.available
+        ? `<span class="hbsh-mc-inline hbsh-mc-${escapeHtml(mc.tier || 'high')}" title="Metacritic 媒體評分 ${mc.score}/100">MC ${mc.score}</span>`
+        : '';
       badgeEl.innerHTML = `
         <a class="hbsh-link" href="${escapeHtml(data.storeUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(tooltipLines.join('\n'))}">
           <div class="hbsh-row hbsh-row-top">
@@ -987,7 +1003,10 @@
             ${statusPill}
           </div>
           <div class="hbsh-row hbsh-row-bottom">
-            ${reviewHtml}
+            <div class="hbsh-price-group">
+              ${reviewHtml}
+              ${mcInlineHtml}
+            </div>
             <span class="hbsh-external-arrow" aria-hidden="true">↗</span>
           </div>
         </a>

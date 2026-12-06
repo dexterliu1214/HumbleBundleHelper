@@ -12,6 +12,7 @@ import {
   extractSteamAppIdFromUrl,
   formatCompactCount,
   formatHistogramReviews,
+  formatMetacritic,
   formatReviewSummary,
   formatSteamPrice,
   formatStoreBrowseReviews,
@@ -267,6 +268,30 @@ describe('formatReviewSummary', () => {
     assert.equal(review.totalReviews, 200);
     assert.equal(review.totalPositive, 170);
     assert.equal(review.totalNegative, 30);
+  });
+
+  it('formats Metacritic scores with high/medium/low tiers and storesearch fallback', () => {
+    const high = formatMetacritic({
+      metacriticData: { score: 87, url: 'https://www.metacritic.com/game/pc/hollow-knight' },
+      title: 'Hollow Knight',
+    });
+    assert.equal(high.available, true);
+    assert.equal(high.score, 87);
+    assert.equal(high.tier, 'high');
+    assert.equal(high.url, 'https://www.metacritic.com/game/pc/hollow-knight');
+
+    const med = formatMetacritic({ searchMetascore: '68', title: 'Sample Game' });
+    assert.equal(med.available, true);
+    assert.equal(med.score, 68);
+    assert.equal(med.tier, 'medium');
+    assert.ok(med.url.includes('metacritic.com/search/Sample%20Game'));
+
+    const low = formatMetacritic({ searchMetascore: '42', title: 'Bad Game' });
+    assert.equal(low.tier, 'low');
+
+    const none = formatMetacritic({ searchMetascore: '' });
+    assert.equal(none.available, false);
+    assert.equal(none.tier, 'none');
   });
 });
 

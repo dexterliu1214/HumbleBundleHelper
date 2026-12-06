@@ -6,6 +6,7 @@ import {
   buildEpicTitleIndex,
   buildSearchQueries,
   formatHistogramReviews,
+  formatMetacritic,
   formatReviewSummary,
   formatSteamPrice,
   formatStoreBrowseReviews,
@@ -18,8 +19,8 @@ import {
   validateAndMergeSelectorConfig,
 } from './shared.js';
 
-const GAME_CACHE_PREFIX = 'hbsh_game_v5:';
-const LEGACY_CACHE_PREFIXES = ['hbsh_game:', 'hbsh_game_v2:', 'hbsh_game_v3:', 'hbsh_game_v4:'];
+const GAME_CACHE_PREFIX = 'hbsh_game_v6:';
+const LEGACY_CACHE_PREFIXES = ['hbsh_game:', 'hbsh_game_v2:', 'hbsh_game_v3:', 'hbsh_game_v4:', 'hbsh_game_v5:'];
 const USERDATA_CACHE_KEY = 'hbsh_steam_userdata';
 const EPIC_LIBRARY_CACHE_KEY = 'hbsh_epic_library';
 const RATES_CACHE_KEY = 'hbsh_fx_rates';
@@ -403,6 +404,22 @@ async function fetchStoreBrowseItem(appId, countryCode) {
   return null;
 }
 
+async function fetchAppMetacritic(appId) {
+  const url =
+    `https://store.steampowered.com/api/appdetails` +
+    `?appids=${encodeURIComponent(appId)}&filters=metacritic`;
+  try {
+    const data = await fetchJsonWithRetry(url, { method: 'GET', credentials: 'omit' }, 1);
+    const entry = data?.[String(appId)];
+    if (entry && entry.success && entry.data?.metacritic) {
+      return entry.data.metacritic;
+    }
+  } catch {
+    // Gracefully fall back to storesearch metascore
+  }
+  return null;
+}
+
 async function fetchAppDetails(appId, countryCode) {
   const url =
     `https://store.steampowered.com/api/appdetails` +
@@ -523,7 +540,10 @@ async function lookupGameMetadata({ title, knownAppId = null, forceRefresh = fal
       return notFoundResult;
     }
 
-    const storeItem = await fetchStoreBrowseItem(appId, countryCode);
+    const [storeItem, metacriticData] = await Promise.all([
+      fetchStoreBrowseItem(appId, countryCode),
+      fetchAppMetacritic(appId),
+    ]);
 
     let review = formatStoreBrowseReviews(storeItem?.reviews);
     let appDetails = null;
@@ -549,6 +569,13 @@ async function lookupGameMetadata({ title, knownAppId = null, forceRefresh = fal
       countryCode,
     });
 
+    const metacritic = formatMetacritic({
+      metacriticData,
+      appDetails,
+      searchMetascore: searchMatch?.metascore ?? null,
+      title: storeItem?.name || searchMatch?.name || title,
+    });
+
     const result = {
       found: true,
       appId,
@@ -557,6 +584,7 @@ async function lookupGameMetadata({ title, knownAppId = null, forceRefresh = fal
       storeUrl: `https://store.steampowered.com/app/${appId}/`,
       price,
       review,
+      metacritic,
       matchScore: searchMatch?.matchScore ?? 1,
       countryCode,
       fetchedAt: Date.now(),
