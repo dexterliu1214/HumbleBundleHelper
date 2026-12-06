@@ -935,21 +935,23 @@
       const tooltipAttr = escapeHtml(tooltipLines.join('\n'));
       badgeEl.innerHTML = `
         <div class="hbsh-ov-top">
-          <label class="hbsh-want-pill ${isWanted ? 'hbsh-want-checked' : ''}" title="勾選真正想要的遊戲，右下角自動判斷買這包划不划算">
-            <input type="checkbox" class="hbsh-want-input" ${isWanted ? 'checked' : ''} />
-            <span>${isWanted ? '已選' : '想要'}</span>
-          </label>
           <a class="hbsh-review-pill hbsh-review-pill-${escapeHtml(review.tier || 'none')}" href="${escapeHtml(data.storeUrl)}" target="_blank" rel="noopener noreferrer" title="${tooltipAttr}">
             ${reviewHtml}
           </a>
         </div>
         <div class="hbsh-ov-bottom-bar">
-          ${statusPill}
-          <a class="hbsh-ov-price-pill hbsh-ov-link" href="${escapeHtml(data.storeUrl)}" target="_blank" rel="noopener noreferrer" title="${tooltipAttr}">
-            ${createSteamSvg()}
-            ${priceHtml}
-            <span class="hbsh-external-arrow" aria-hidden="true">↗</span>
-          </a>
+          <label class="hbsh-want-pill ${isWanted ? 'hbsh-want-checked' : ''}" title="勾選真正想要的遊戲，右下角自動判斷買這包划不划算">
+            <input type="checkbox" class="hbsh-want-input" ${isWanted ? 'checked' : ''} />
+            <span>${isWanted ? '已選' : '想要'}</span>
+          </label>
+          <div class="hbsh-ov-bottom-right">
+            ${statusPill}
+            <a class="hbsh-ov-price-pill hbsh-ov-link" href="${escapeHtml(data.storeUrl)}" target="_blank" rel="noopener noreferrer" title="${tooltipAttr}">
+              ${createSteamSvg()}
+              ${priceHtml}
+              <span class="hbsh-external-arrow" aria-hidden="true">↗</span>
+            </a>
+          </div>
         </div>
       `;
     } else {
