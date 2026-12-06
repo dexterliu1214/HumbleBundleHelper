@@ -157,6 +157,33 @@ h2 {
   background: linear-gradient(135deg, #3c80ff 0%, #30abff 100%);
 }
 
+.btn-epic {
+  background: linear-gradient(135deg, #6d28d9 0%, #7c3aed 100%);
+  color: #ffffff;
+}
+
+.btn-epic:hover:not(:disabled) {
+  background: linear-gradient(135deg, #7c3aed 0%, #8b5cf6 100%);
+}
+
+.textarea {
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(199, 213, 224, 0.2);
+  background: #121a24;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  resize: vertical;
+  outline: none;
+}
+
+.textarea:focus {
+  border-color: #a78bfa;
+}
+
 .btn-secondary {
   background: rgba(102, 192, 244, 0.14);
   color: #79d2ff;

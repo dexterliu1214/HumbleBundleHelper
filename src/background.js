@@ -3,13 +3,16 @@ import {
   DEFAULT_SETTINGS,
   FALLBACK_USD_RATES,
   SELECTORS_REMOTE_URL,
+  buildEpicTitleIndex,
   buildSearchQueries,
   formatHistogramReviews,
   formatReviewSummary,
   formatSteamPrice,
   formatStoreBrowseReviews,
   isNonGameItem,
+  matchEpicOwnership,
   normalizeTitle,
+  parseEpicOrdersResponse,
   parseSteamSearchResultsHtml,
   pickBestSteamMatch,
   validateAndMergeSelectorConfig,
@@ -18,6 +21,7 @@ import {
 const GAME_CACHE_PREFIX = 'hbsh_game_v5:';
 const LEGACY_CACHE_PREFIXES = ['hbsh_game:', 'hbsh_game_v2:', 'hbsh_game_v3:', 'hbsh_game_v4:'];
 const USERDATA_CACHE_KEY = 'hbsh_steam_userdata';
+const EPIC_LIBRARY_CACHE_KEY = 'hbsh_epic_library';
 const RATES_CACHE_KEY = 'hbsh_fx_rates';
 const SELECTORS_CACHE_KEY = 'hbsh_selectors_cache';
 const SETTINGS_KEY = 'hbsh_settings';
@@ -27,6 +31,7 @@ const SELECTORS_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const NOT_FOUND_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const MAX_CACHE_ENTRIES = 600;
 const MAX_CONCURRENCY = 3;
+const EPIC_MAX_PAGES = 60;
 
 // Concurrency queue for Steam API requests
 let activeRequests = 0;
@@ -567,13 +572,242 @@ async function lookupGameMetadata({ title, knownAppId = null, forceRefresh = fal
   return task;
 }
 
-function attachOwnership(gameData, library) {
+const DEFAULT_EPIC_LIBRARY = {
+  connected: false,
+  source: 'none',
+  autoTitles: [],
+  manualTitles: [],
+  titles: [],
+  count: 0,
+  fetchedAt: null,
+  error: null,
+};
+
+let inFlightEpicSync = null;
+let cachedEpicIndexSource = null;
+let cachedEpicIndex = new Map();
+
+function mergeUniqueTitles(a = [], b = []) {
+  const seen = new Set();
+  const out = [];
+  for (const list of [a, b]) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      const cleaned = typeof item === 'string' ? item.trim() : '';
+      if (!cleaned) continue;
+      const key = cleaned.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(cleaned);
+      }
+    }
+  }
+  return out;
+}
+
+async function getEpicLibrary() {
+  const stored = await chrome.storage.local.get(EPIC_LIBRARY_CACHE_KEY);
+  const entry = stored[EPIC_LIBRARY_CACHE_KEY];
+  if (!entry || typeof entry !== 'object') {
+    return { ...DEFAULT_EPIC_LIBRARY };
+  }
+  return { ...DEFAULT_EPIC_LIBRARY, ...entry };
+}
+
+function getEpicIndexForLibrary(epicLibrary) {
+  const titles = epicLibrary?.titles || [];
+  if (cachedEpicIndexSource === titles) {
+    return cachedEpicIndex;
+  }
+  cachedEpicIndex = buildEpicTitleIndex(titles);
+  cachedEpicIndexSource = titles;
+  return cachedEpicIndex;
+}
+
+async function fetchEpicOrderHistoryPage(baseUrl, nextPageToken = '') {
+  const qs = new URLSearchParams({
+    count: '20',
+    sortDir: 'DESC',
+    sortBy: 'DATE',
+    locale: 'en-US',
+  });
+  if (nextPageToken) {
+    qs.set('nextPageToken', nextPageToken);
+  }
+  const url = `${baseUrl}?${qs.toString()}`;
+  const res = await fetch(url, {
+    method: 'GET',
+    credentials: 'include',
+    headers: {
+      Accept: 'application/json, text/plain, */*',
+      'X-Requested-With': 'XMLHttpRequest',
+    },
+  });
+
+  if (res.status === 401 || res.status === 403) {
+    throw new Error(`HTTP_${res.status}`);
+  }
+  if (!res.ok) {
+    throw new Error(`HTTP_${res.status}`);
+  }
+
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  if (!contentType.includes('json')) {
+    throw new Error('NOT_LOGGED_IN');
+  }
+
+  return res.json();
+}
+
+async function syncEpicLibraryFresh() {
+  if (inFlightEpicSync) return inFlightEpicSync;
+
+  inFlightEpicSync = (async () => {
+    const existing = await getEpicLibrary();
+    const endpoints = [
+      'https://www.epicgames.com/account/v2/payment/ajaxGetOrderHistory',
+      'https://accounts.epicgames.com/account/v2/payment/ajaxGetOrderHistory',
+    ];
+
+    let activeBase = null;
+    let firstPageData = null;
+    let lastErr = null;
+
+    for (const base of endpoints) {
+      try {
+        const data = await fetchEpicOrderHistoryPage(base, '');
+        if (data && Array.isArray(data.orders)) {
+          activeBase = base;
+          firstPageData = data;
+          break;
+        }
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+
+    if (!activeBase || !firstPageData) {
+      const errCode = lastErr?.message || '';
+      const friendlyError =
+        errCode === 'HTTP_403'
+          ? 'Epic 帳號未登入或需要驗證：請先點「開啟 Epic 交易頁」登入後再重試，或改用下方手動匯入。'
+          : '尚未偵測到 Epic 登入狀態：請先在 Chrome 登入 epicgames.com 後再按同步，或使用手動匯入。';
+
+      const manualTitles = existing.manualTitles || [];
+      const merged = mergeUniqueTitles(existing.autoTitles, manualTitles);
+      const updated = {
+        ...existing,
+        connected: merged.length > 0,
+        titles: merged,
+        count: merged.length,
+        error: friendlyError,
+      };
+      await chrome.storage.local.set({ [EPIC_LIBRARY_CACHE_KEY]: updated });
+      return updated;
+    }
+
+    const collected = [];
+    let pageData = firstPageData;
+    let pageCount = 0;
+    const seenTokens = new Set();
+
+    while (pageData && pageCount < EPIC_MAX_PAGES) {
+      pageCount++;
+      const parsed = parseEpicOrdersResponse(pageData);
+      collected.push(...parsed.titles);
+
+      const nextToken = parsed.nextPageToken;
+      if (!nextToken || seenTokens.has(nextToken) || parsed.orderCount === 0) {
+        break;
+      }
+      seenTokens.add(nextToken);
+
+      await new Promise((r) => setTimeout(r, 110));
+      try {
+        pageData = await fetchEpicOrderHistoryPage(activeBase, nextToken);
+      } catch {
+        break;
+      }
+    }
+
+    const autoTitles = mergeUniqueTitles(collected);
+    const manualTitles = existing.manualTitles || [];
+    const allTitles = mergeUniqueTitles(autoTitles, manualTitles);
+
+    const updated = {
+      connected: true,
+      source: manualTitles.length > 0 ? 'both' : 'browser_session',
+      autoTitles,
+      manualTitles,
+      titles: allTitles,
+      count: allTitles.length,
+      fetchedAt: Date.now(),
+      error: null,
+    };
+
+    await chrome.storage.local.set({ [EPIC_LIBRARY_CACHE_KEY]: updated });
+    return updated;
+  })().finally(() => {
+    inFlightEpicSync = null;
+  });
+
+  return inFlightEpicSync;
+}
+
+async function saveEpicManualTitles(rawList) {
+  const existing = await getEpicLibrary();
+  const manualTitles = mergeUniqueTitles(rawList);
+  const autoTitles = existing.autoTitles || [];
+  const allTitles = mergeUniqueTitles(autoTitles, manualTitles);
+
+  const updated = {
+    connected: allTitles.length > 0,
+    source:
+      autoTitles.length > 0 && manualTitles.length > 0
+        ? 'both'
+        : manualTitles.length > 0
+          ? 'manual'
+          : autoTitles.length > 0
+            ? 'browser_session'
+            : 'none',
+    autoTitles,
+    manualTitles,
+    titles: allTitles,
+    count: allTitles.length,
+    fetchedAt: existing.fetchedAt || Date.now(),
+    error: null,
+  };
+
+  await chrome.storage.local.set({ [EPIC_LIBRARY_CACHE_KEY]: updated });
+  return updated;
+}
+
+async function clearEpicLibrary() {
+  const cleared = { ...DEFAULT_EPIC_LIBRARY };
+  await chrome.storage.local.set({ [EPIC_LIBRARY_CACHE_KEY]: cleared });
+  return cleared;
+}
+
+function attachOwnership(gameData, library, epicLibrary) {
+  const epicIndex = getEpicIndexForLibrary(epicLibrary);
+  const { ownedOnEpic, epicMatchedTitle } = matchEpicOwnership(
+    {
+      title: gameData?.title || '',
+      steamName: gameData?.steamName || '',
+    },
+    epicIndex
+  );
+  const epicSynced = Boolean(epicLibrary?.connected && (epicLibrary?.count || 0) > 0);
+
   if (!gameData || !gameData.found || !gameData.appId) {
     return {
       ...gameData,
       owned: false,
       wishlisted: false,
       steamLoggedIn: Boolean(library?.loggedIn),
+      ownedOnEpic,
+      epicMatchedTitle,
+      epicSynced,
     };
   }
   const appId = Number(gameData.appId);
@@ -584,6 +818,9 @@ function attachOwnership(gameData, library) {
     owned,
     wishlisted,
     steamLoggedIn: Boolean(library?.loggedIn),
+    ownedOnEpic,
+    epicMatchedTitle,
+    epicSynced,
   };
 }
 
@@ -618,15 +855,17 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   (async () => {
     switch (message.type) {
       case 'GET_SETTINGS': {
-        const [settings, library, rates, selectorsEntry] = await Promise.all([
+        const [settings, library, epicLibrary, rates, selectorsEntry] = await Promise.all([
           getSettings(),
           getSteamLibrary(false),
+          getEpicLibrary(),
           getExchangeRates(),
           getSelectorConfig(false),
         ]);
         return {
           settings,
           library,
+          epicLibrary,
           rates,
           selectors: selectorsEntry.config,
           selectorsMeta: {
@@ -635,6 +874,21 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
             fetchedAt: selectorsEntry.fetchedAt,
           },
         };
+      }
+
+      case 'SYNC_EPIC_LIBRARY': {
+        const epicLibrary = await syncEpicLibraryFresh();
+        return { ok: true, epicLibrary };
+      }
+
+      case 'SAVE_EPIC_MANUAL_TITLES': {
+        const epicLibrary = await saveEpicManualTitles(message.titles || []);
+        return { ok: true, epicLibrary };
+      }
+
+      case 'CLEAR_EPIC_LIBRARY': {
+        const epicLibrary = await clearEpicLibrary();
+        return { ok: true, epicLibrary };
       }
 
       case 'REFRESH_SELECTORS': {
@@ -669,15 +923,16 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       }
 
       case 'LOOKUP_GAME': {
-        const [meta, library] = await Promise.all([
+        const [meta, library, epicLibrary] = await Promise.all([
           lookupGameMetadata({
             title: message.title,
             knownAppId: message.knownAppId || null,
             forceRefresh: Boolean(message.forceRefresh),
           }),
           getSteamLibrary(false),
+          getEpicLibrary(),
         ]);
-        return attachOwnership(meta, library);
+        return attachOwnership(meta, library, epicLibrary);
       }
 
       case 'GET_CACHE_STATS': {

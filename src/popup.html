@@ -57,6 +57,33 @@
       </details>
     </section>
 
+    <!-- Epic Games Library Status -->
+    <section class="card">
+      <div class="card-title-row">
+        <h2>Epic Games 擁有遊戲同步</h2>
+        <span id="epicStatusBadge" class="status-badge status-neutral">未同步</span>
+      </div>
+      <p id="epicStatusDetail" class="hint">可同步 Epic 帳號領取/購買紀錄，避免重複買到已在 Epic 免費領過的遊戲。</p>
+      <div class="btn-row">
+        <button id="syncEpicBtn" class="btn btn-epic" type="button">同步 Epic 遊戲庫</button>
+        <a id="epicLoginBtn" class="btn btn-secondary" href="https://www.epicgames.com/account/transactions" target="_blank" rel="noopener noreferrer">
+          開啟 Epic 交易頁 ↗
+        </a>
+      </div>
+
+      <details class="advanced-box">
+        <summary>手動匯入 / 編輯 Epic 清單（選用）</summary>
+        <p class="hint">
+          若 Epic 網頁驗證阻擋背景同步，可每行貼上一款英文遊戲名稱手動儲存（會與自動同步清單合併）。
+        </p>
+        <textarea id="epicManualInput" class="textarea" rows="4" placeholder="例如：&#10;Control&#10;Borderlands 3&#10;Hollow Knight"></textarea>
+        <div class="btn-row">
+          <button id="saveEpicManualBtn" class="btn btn-secondary" type="button">儲存手動清單</button>
+          <button id="clearEpicBtn" class="btn btn-ghost" type="button">清除 Epic 資料</button>
+        </div>
+      </details>
+    </section>
+
     <!-- Display & Region Settings -->
     <section class="card">
       <h2>顯示與地區設定</h2>

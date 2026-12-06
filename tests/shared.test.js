@@ -4,9 +4,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   DEFAULT_SELECTOR_CONFIG,
+  buildEpicTitleIndex,
   buildSearchQueries,
   convertCurrency,
   evaluateBundleValue,
+  extractEpicTitleKeys,
   extractSteamAppIdFromUrl,
   formatCompactCount,
   formatHistogramReviews,
@@ -14,7 +16,9 @@ import {
   formatSteamPrice,
   formatStoreBrowseReviews,
   isNonGameItem,
+  matchEpicOwnership,
   normalizeTitle,
+  parseEpicOrdersResponse,
   parsePriceText,
   parseSteamSearchResultsHtml,
   pickBestSteamMatch,
@@ -376,5 +380,43 @@ describe('remote selector config validation', () => {
     assert.deepEqual(mergedPartial.modernBundle.card, ['[data-testid="new-card"]']);
     assert.deepEqual(mergedPartial.modernBundle.titleImg, DEFAULT_SELECTOR_CONFIG.modernBundle.titleImg);
     assert.deepEqual(mergedPartial.pricing, DEFAULT_SELECTOR_CONFIG.pricing);
+  });
+});
+
+describe('Epic Games ownership matching', () => {
+  it('parses ajaxGetOrderHistory orders and skips refunded or canceled orders', () => {
+    const parsed = parseEpicOrdersResponse({
+      orders: [
+        {
+          orderStatus: 'COMPLETED',
+          items: [{ description: 'Control' }, { description: 'Borderlands 3: Standard Edition' }],
+        },
+        {
+          orderStatus: 'REFUNDED',
+          items: [{ description: 'Refunded Game' }],
+        },
+      ],
+      nextPageToken: 'tok_abc',
+    });
+    assert.deepEqual(parsed.titles, ['Control', 'Borderlands 3: Standard Edition']);
+    assert.equal(parsed.nextPageToken, 'tok_abc');
+  });
+
+  it('matches exact and edition-variant Epic titles without false-matching DLCs', () => {
+    const index = buildEpicTitleIndex([
+      'Control',
+      'Borderlands 3: Standard Edition',
+      'Trailmakers',
+    ]);
+
+    assert.equal(matchEpicOwnership({ title: 'Control Ultimate Edition' }, index).ownedOnEpic, true);
+    assert.equal(matchEpicOwnership({ title: 'Borderlands 3' }, index).ownedOnEpic, true);
+    assert.equal(matchEpicOwnership({ title: 'Trailmakers' }, index).ownedOnEpic, true);
+    // DLC expansion must NOT false-match base game "Trailmakers"
+    assert.equal(
+      matchEpicOwnership({ title: 'Trailmakers: Airborne Expansion' }, index).ownedOnEpic,
+      false
+    );
+    assert.equal(extractEpicTitleKeys('Control Ultimate Edition').includes('control'), true);
   });
 });

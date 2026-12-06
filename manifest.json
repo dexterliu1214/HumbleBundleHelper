@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Humble Bundle Steam Helper",
-  "version": "1.1.5",
-  "description": "在 Humble Bundle 顯示各款遊戲的 Steam 價格、好評率、是否已擁有，並可勾選想玩的遊戲自動判斷買包是否划算。",
+  "version": "1.2.0",
+  "description": "在 Humble Bundle 顯示各款遊戲的 Steam 價格、好評率、Steam/Epic 是否已擁有，並可勾選想玩的遊戲判斷買包是否划算。",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
@@ -23,6 +23,8 @@
   "host_permissions": [
     "https://store.steampowered.com/*",
     "https://api.steampowered.com/*",
+    "https://www.epicgames.com/*",
+    "https://accounts.epicgames.com/*",
     "https://open.er-api.com/*",
     "https://raw.githubusercontent.com/*"
   ],

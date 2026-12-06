@@ -11,6 +11,12 @@ const steamLoginBtn = document.getElementById('steamLoginBtn');
 const steamApiKeyInput = document.getElementById('steamApiKey');
 const steamId64Input = document.getElementById('steamId64');
 const saveApiBtn = document.getElementById('saveApiBtn');
+const epicStatusBadge = document.getElementById('epicStatusBadge');
+const epicStatusDetail = document.getElementById('epicStatusDetail');
+const syncEpicBtn = document.getElementById('syncEpicBtn');
+const epicManualInput = document.getElementById('epicManualInput');
+const saveEpicManualBtn = document.getElementById('saveEpicManualBtn');
+const clearEpicBtn = document.getElementById('clearEpicBtn');
 const cacheStatsEl = document.getElementById('cacheStats');
 const clearCacheBtn = document.getElementById('clearCacheBtn');
 const selectorsMetaEl = document.getElementById('selectorsMeta');
@@ -88,6 +94,46 @@ async function savePartialSettings(payload, refreshLibrary = false) {
   return res;
 }
 
+function renderEpicStatus(epicLibrary) {
+  if (!epicStatusBadge || !epicStatusDetail) return;
+  if (!epicLibrary || (!epicLibrary.connected && !epicLibrary.error)) {
+    epicStatusBadge.textContent = '未同步';
+    epicStatusBadge.className = 'status-badge status-neutral';
+    epicStatusDetail.textContent =
+      '可同步 Epic 帳號領取/購買紀錄，避免重複買到已在 Epic 免費領過的遊戲。';
+    return;
+  }
+
+  if (epicLibrary.connected && epicLibrary.count > 0 && !epicLibrary.error) {
+    epicStatusBadge.textContent = '已同步';
+    epicStatusBadge.className = 'status-badge status-ok';
+    const srcMap = {
+      browser_session: 'Epic 瀏覽器登入',
+      manual: '手動匯入',
+      both: '自動同步 + 手動匯入',
+    };
+    const timeStr = epicLibrary.fetchedAt
+      ? new Date(epicLibrary.fetchedAt).toLocaleTimeString('zh-TW', {
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      : '';
+    epicStatusDetail.textContent = `來源：${srcMap[epicLibrary.source] || 'Epic'} • 共 ${epicLibrary.count.toLocaleString()} 款遊戲${timeStr ? `（${timeStr} 更新）` : ''}`;
+  } else if (epicLibrary.error) {
+    epicStatusBadge.textContent = epicLibrary.count > 0 ? `已載入 ${epicLibrary.count}` : '需登入 Epic';
+    epicStatusBadge.className = 'status-badge status-warn';
+    epicStatusDetail.textContent = epicLibrary.error;
+  } else {
+    epicStatusBadge.textContent = '0 款遊戲';
+    epicStatusBadge.className = 'status-badge status-neutral';
+    epicStatusDetail.textContent = '已完成同步，但在交易紀錄中未找到遊戲項目。';
+  }
+
+  if (epicManualInput && Array.isArray(epicLibrary.manualTitles)) {
+    epicManualInput.value = epicLibrary.manualTitles.join('\n');
+  }
+}
+
 function renderSelectorsMeta(meta) {
   if (!selectorsMetaEl) return;
   if (!meta) {
@@ -112,6 +158,7 @@ async function initPopup() {
   steamId64Input.value = settings.steamId64 || '';
 
   renderLibraryStatus(res?.library);
+  renderEpicStatus(res?.epicLibrary);
   renderSelectorsMeta(res?.selectorsMeta);
   await refreshCacheStats();
 }
@@ -176,6 +223,53 @@ saveApiBtn.addEventListener('click', async () => {
   } finally {
     saveApiBtn.disabled = false;
     saveApiBtn.textContent = '儲存並同步';
+  }
+});
+
+syncEpicBtn?.addEventListener('click', async () => {
+  syncEpicBtn.disabled = true;
+  syncEpicBtn.textContent = '同步中（可能需數秒）...';
+  try {
+    const res = await chrome.runtime.sendMessage({ type: 'SYNC_EPIC_LIBRARY' });
+    renderEpicStatus(res?.epicLibrary);
+    showToast(
+      res?.epicLibrary?.connected && !res?.epicLibrary?.error
+        ? `Epic 同步成功！共 ${res.epicLibrary.count} 款遊戲`
+        : '請先開啟 Epic 交易頁登入後再重試'
+    );
+  } finally {
+    syncEpicBtn.disabled = false;
+    syncEpicBtn.textContent = '同步 Epic 遊戲庫';
+  }
+});
+
+saveEpicManualBtn?.addEventListener('click', async () => {
+  const lines = (epicManualInput?.value || '')
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  saveEpicManualBtn.disabled = true;
+  try {
+    const res = await chrome.runtime.sendMessage({
+      type: 'SAVE_EPIC_MANUAL_TITLES',
+      titles: lines,
+    });
+    renderEpicStatus(res?.epicLibrary);
+    showToast(`已儲存手動清單（Epic 共 ${res?.epicLibrary?.count ?? 0} 款）`);
+  } finally {
+    saveEpicManualBtn.disabled = false;
+  }
+});
+
+clearEpicBtn?.addEventListener('click', async () => {
+  clearEpicBtn.disabled = true;
+  try {
+    const res = await chrome.runtime.sendMessage({ type: 'CLEAR_EPIC_LIBRARY' });
+    if (epicManualInput) epicManualInput.value = '';
+    renderEpicStatus(res?.epicLibrary);
+    showToast('已清除 Epic 遊戲庫快取');
+  } finally {
+    clearEpicBtn.disabled = false;
   }
 });
 

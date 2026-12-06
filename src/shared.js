@@ -996,6 +996,118 @@ export function evaluateBundleValue({
 }
 
 /**
+ * Build normalized lookup keys for matching Epic Games library titles.
+ * Strips edition suffixes (e.g. "Deluxe Edition", "Standard Edition") without collapsing DLCs onto base games.
+ */
+export function extractEpicTitleKeys(rawTitle) {
+  if (!rawTitle || typeof rawTitle !== 'string') return [];
+  const keys = [];
+  const add = (str) => {
+    const n = normalizeTitle(str);
+    if (n && n.length >= 2 && !keys.includes(n)) {
+      keys.push(n);
+    }
+  };
+
+  const cleaned = cleanSearchTitle(rawTitle);
+  add(cleaned);
+
+  // Strip parenthetical tags like "(Base Game)" or "(PC)"
+  const withoutParens = cleaned.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+  add(withoutParens);
+
+  // Strip edition suffixes ONLY if this is not a DLC/Soundtrack item
+  if (!SOUNDTRACK_OR_EXTRA_REGEX.test(cleaned) && !DLC_PACK_REGEX.test(cleaned)) {
+    let stripped = withoutParens;
+    for (let i = 0; i < 2; i++) {
+      const next = stripped.replace(EDITION_SUFFIX_REGEX, '').trim();
+      if (next === stripped) break;
+      stripped = next;
+    }
+    add(stripped);
+  }
+
+  return keys;
+}
+
+/**
+ * Parse a single page response from Epic Games ajaxGetOrderHistory.
+ */
+export function parseEpicOrdersResponse(data) {
+  if (!data || typeof data !== 'object') {
+    return { titles: [], nextPageToken: null, lastCreateDate: null, orderCount: 0 };
+  }
+
+  const orders = Array.isArray(data.orders) ? data.orders : [];
+  const titles = [];
+
+  for (const order of orders) {
+    if (!order || typeof order !== 'object') continue;
+    const status = String(order.orderStatus || order.status || '').toUpperCase();
+    if (status === 'REFUNDED' || status === 'CANCELED' || status === 'CANCELLED' || status === 'FAILED') {
+      continue;
+    }
+
+    const items = Array.isArray(order.items) ? order.items : [];
+    for (const item of items) {
+      const desc = (item?.description || item?.offerName || item?.title || '').trim();
+      if (!desc || desc.length < 2) continue;
+      if (isNonGameItem(desc)) continue;
+      titles.push(desc);
+    }
+  }
+
+  const lastOrder = orders.length > 0 ? orders[orders.length - 1] : null;
+  return {
+    titles,
+    nextPageToken: data.nextPageToken || null,
+    lastCreateDate: lastOrder?.createdAtMillis || lastOrder?.createDate || null,
+    orderCount: orders.length,
+  };
+}
+
+/**
+ * Build a Map<normalizedKey, originalEpicTitle> from an array of Epic game titles.
+ */
+export function buildEpicTitleIndex(epicTitles) {
+  const index = new Map();
+  if (!Array.isArray(epicTitles)) return index;
+  for (const raw of epicTitles) {
+    if (typeof raw !== 'string' || !raw.trim()) continue;
+    const display = raw.trim();
+    for (const key of extractEpicTitleKeys(display)) {
+      if (!index.has(key)) {
+        index.set(key, display);
+      }
+    }
+  }
+  return index;
+}
+
+/**
+ * Check whether a game (given its Humble title and optional Steam title) is owned on Epic Games.
+ */
+export function matchEpicOwnership({ title = '', steamName = '' }, epicIndex) {
+  if (!epicIndex || epicIndex.size === 0) {
+    return { ownedOnEpic: false, epicMatchedTitle: null };
+  }
+
+  const candidateTitles = [title, steamName].filter(Boolean);
+  for (const cand of candidateTitles) {
+    for (const key of extractEpicTitleKeys(cand)) {
+      if (epicIndex.has(key)) {
+        return {
+          ownedOnEpic: true,
+          epicMatchedTitle: epicIndex.get(key),
+        };
+      }
+    }
+  }
+
+  return { ownedOnEpic: false, epicMatchedTitle: null };
+}
+
+/**
  * Fallback: compute review summary from Steam's appreviewhistogram rollups.
  */
 export function formatHistogramReviews(histogramData) {

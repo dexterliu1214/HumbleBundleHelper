@@ -859,7 +859,11 @@
       return;
     }
 
-    if (data.owned) {
+    const ownedOnSteam = Boolean(data.owned);
+    const ownedOnEpic = Boolean(data.ownedOnEpic);
+    const ownedAnywhere = ownedOnSteam || ownedOnEpic;
+
+    if (ownedAnywhere) {
       badgeEl.classList.add('hbsh-state-owned');
     } else if (data.wishlisted) {
       badgeEl.classList.add('hbsh-state-wishlist');
@@ -868,7 +872,7 @@
       badgeEl.classList.add('hbsh-state-wanted');
     }
 
-    applyCardStates(cardEl, { isOwned: Boolean(data.owned), isWanted });
+    applyCardStates(cardEl, { isOwned: ownedAnywhere, isWanted });
 
     // Price markup
     const price = data.price || {};
@@ -883,13 +887,24 @@
       priceHtml = `<span class="hbsh-price-main hbsh-price-free">免費遊玩</span>`;
     }
 
-    // Ownership pill
-    let statusPill = '';
-    if (data.owned) {
-      statusPill = `<span class="hbsh-pill hbsh-pill-owned" title="你的 Steam 遊戲庫已擁有此遊戲">✓ 已擁有</span>`;
-    } else if (data.wishlisted) {
-      statusPill = `<span class="hbsh-pill hbsh-pill-wishlist" title="此遊戲在你的 Steam 願望清單中">★ 願望清單</span>`;
+    // Ownership pills (Steam + Epic + Wishlist)
+    const pills = [];
+    if (ownedOnSteam && ownedOnEpic) {
+      pills.push(
+        `<span class="hbsh-pill hbsh-pill-owned" title="Steam 與 Epic Games 皆已擁有（Epic：${escapeHtml(data.epicMatchedTitle || title)}）">✓ Steam+Epic</span>`
+      );
+    } else if (ownedOnSteam) {
+      const label = data.epicSynced ? '✓ Steam' : '✓ 已擁有';
+      pills.push(`<span class="hbsh-pill hbsh-pill-owned" title="你的 Steam 遊戲庫已擁有此遊戲">${label}</span>`);
+    } else if (ownedOnEpic) {
+      pills.push(
+        `<span class="hbsh-pill hbsh-pill-epic" title="你的 Epic Games 遊戲庫已擁有此遊戲（對應：${escapeHtml(data.epicMatchedTitle || title)}）">✓ Epic 已有</span>`
+      );
     }
+    if (!ownedOnSteam && data.wishlisted) {
+      pills.push(`<span class="hbsh-pill hbsh-pill-wishlist" title="此遊戲在你的 Steam 願望清單中">★ 願望清單</span>`);
+    }
+    const statusPill = pills.join('');
 
     // Review markup
     const review = data.review || {};
@@ -920,14 +935,21 @@
     }
     if (data.steamLoggedIn) {
       tooltipLines.push(
-        data.owned
-          ? '擁有狀態：✓ Steam 遊戲庫已擁有'
+        ownedOnSteam
+          ? 'Steam：✓ 已擁有'
           : data.wishlisted
-            ? '擁有狀態：★ 在 Steam 願望清單中'
-            : '擁有狀態：尚未擁有'
+            ? 'Steam：★ 在願望清單中'
+            : 'Steam：尚未擁有'
       );
     } else {
-      tooltipLines.push('擁有狀態：請先在 Chrome 登入 Steam 以顯示擁有狀態');
+      tooltipLines.push('Steam：請先在 Chrome 登入 Steam 以顯示擁有狀態');
+    }
+    if (data.epicSynced) {
+      tooltipLines.push(
+        ownedOnEpic
+          ? `Epic Games：✓ 已擁有（${data.epicMatchedTitle || title}）`
+          : 'Epic Games：尚未擁有'
+      );
     }
     tooltipLines.push('點擊開啟 Steam 商店頁面');
 
@@ -1006,6 +1028,7 @@
     let loadedCount = 0;
     let foundCount = 0;
     let ownedCount = 0;
+    let epicOwnedCount = 0;
     let wishlistCount = 0;
     let totalMinor = 0;
     let unownedMinor = 0;
@@ -1028,13 +1051,15 @@
       foundCount++;
 
       const isWanted = wantedKeys.has(normalizeKey(entry.title));
-      if (d.owned) ownedCount++;
+      const ownedAnywhere = Boolean(d.owned || d.ownedOnEpic);
+      if (ownedAnywhere) ownedCount++;
+      if (d.ownedOnEpic) epicOwnedCount++;
       if (d.wishlisted) wishlistCount++;
 
       if (d.price && d.price.available && typeof d.price.finalMinor === 'number') {
         if (!currency && d.price.currency) currency = d.price.currency;
         totalMinor += d.price.finalMinor;
-        if (!d.owned) {
+        if (!ownedAnywhere) {
           unownedMinor += d.price.finalMinor;
         }
       }
@@ -1046,7 +1071,7 @@
 
       if (isWanted) {
         selectedCount++;
-        if (d.owned) selectedOwnedCount++;
+        if (ownedAnywhere) selectedOwnedCount++;
         if (d.price && d.price.available && typeof d.price.finalMinor === 'number') {
           if (d.price.finalMinor > 0) {
             pricedSelectedCount++;
@@ -1105,6 +1130,7 @@
       loadedCount,
       foundCount,
       ownedCount,
+      epicOwnedCount,
       wishlistCount,
       totalMinor,
       unownedMinor,
@@ -1175,7 +1201,7 @@
       if (mode === 'clear') {
         wantedKeys.delete(key);
       } else if (mode === 'unowned') {
-        if (!entry.data.owned) {
+        if (!entry.data.owned && !entry.data.ownedOnEpic) {
           wantedKeys.add(key);
         } else {
           wantedKeys.delete(key);
@@ -1264,18 +1290,22 @@
         ? `${CURRENCY_SYMBOL_MAP[detectedBundlePrice.currency] || detectedBundlePrice.currency}${detectedBundlePrice.amount}`
         : '';
 
-    const ownershipStat = steamLibrary.loggedIn
-      ? `
+    const ownershipStat =
+      steamLibrary.loggedIn || metrics.epicOwnedCount > 0
+        ? `
         <div class="hbsh-stat">
-          <span class="hbsh-stat-label">已擁有 / 願望</span>
+          <span class="hbsh-stat-label">已擁有${metrics.epicOwnedCount > 0 ? ' (含Epic)' : ' / 願望'}</span>
           <span class="hbsh-stat-val">
             <span class="hbsh-text-owned">${metrics.ownedCount}</span>
-            <span class="hbsh-stat-sep">/</span>
-            <span class="hbsh-text-wishlist">${metrics.wishlistCount}</span>
+            ${
+              metrics.epicOwnedCount > 0
+                ? `<span class="hbsh-stat-sep">·</span><span class="hbsh-text-epic">E:${metrics.epicOwnedCount}</span>`
+                : `<span class="hbsh-stat-sep">/</span><span class="hbsh-text-wishlist">${metrics.wishlistCount}</span>`
+            }
           </span>
         </div>
       `
-      : `
+        : `
         <div class="hbsh-stat">
           <span class="hbsh-stat-label">擁有狀態</span>
           <a class="hbsh-login-link" href="https://store.steampowered.com/login/" target="_blank" rel="noopener noreferrer">
@@ -1657,10 +1687,38 @@
       scanPage(false);
     } else {
       for (const [cardEl, entry] of trackedItems.entries()) {
-        applyOwnedCardStyle(cardEl, Boolean(entry.data?.owned));
+        applyOwnedCardStyle(cardEl, Boolean(entry.data?.owned || entry.data?.ownedOnEpic));
       }
       updateSummaryBar();
     }
+  }
+
+  async function refreshTrackedOwnershipFromBackground() {
+    const tasks = [];
+    for (const [cardEl, entry] of trackedItems.entries()) {
+      if (!document.contains(cardEl)) {
+        trackedItems.delete(cardEl);
+        continue;
+      }
+      if (entry.loading) continue;
+      tasks.push(
+        chrome.runtime
+          .sendMessage({
+            type: 'LOOKUP_GAME',
+            title: entry.title,
+            knownAppId: entry.knownAppId,
+            forceRefresh: false,
+          })
+          .then((res) => {
+            if (!document.contains(cardEl) || cardEl.dataset.hbshTitle !== entry.title) return;
+            entry.data = res;
+            renderBadge(entry.badgeEl, cardEl, entry.title, res);
+          })
+          .catch(() => {})
+      );
+    }
+    await Promise.all(tasks);
+    updateSummaryBar();
   }
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
@@ -1670,6 +1728,9 @@
     if (areaName === 'local' && changes.hbsh_steam_userdata?.newValue) {
       steamLibrary = changes.hbsh_steam_userdata.newValue;
       reapplyOwnershipToTrackedItems();
+    }
+    if (areaName === 'local' && changes.hbsh_epic_library?.newValue) {
+      refreshTrackedOwnershipFromBackground();
     }
     if (areaName === 'local' && changes.hbsh_selectors_cache?.newValue?.config) {
       selectorConfig = changes.hbsh_selectors_cache.newValue.config;

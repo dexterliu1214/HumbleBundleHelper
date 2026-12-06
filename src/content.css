@@ -314,6 +314,12 @@
   border: 1px solid rgba(74, 222, 128, 0.78);
 }
 
+.hbsh-pill-epic {
+  background: rgba(54, 24, 92, 0.92);
+  color: #d8b4fe;
+  border: 1px solid rgba(192, 132, 252, 0.8);
+}
+
 .hbsh-pill-wishlist {
   background: rgba(14, 42, 66, 0.9);
   color: #7dd3fc;
@@ -785,6 +791,10 @@
 
 .hbsh-text-owned {
   color: #7ee787;
+}
+
+.hbsh-text-epic {
+  color: #d8b4fe;
 }
 
 .hbsh-text-wishlist {
