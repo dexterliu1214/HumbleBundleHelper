@@ -307,6 +307,8 @@
     pricedSelectedCount,
     selectedOwnedCount,
     selectedSteamMinor,
+    selectedHistoricalLowMinor,
+    historicalLowCount,
     bundleCostMinor,
     selectedAvgReview,
     currency,
@@ -316,11 +318,15 @@
         verdict: 'none',
         emoji: '👆',
         headline: '勾選卡片上的「想要」開始評估',
-        reason: '勾選你真正想玩的遊戲，立即比較 Steam 單買與買包的價差。',
+        reason: '勾選你真正想玩的遊戲，立即與 Steam 現價及史低價比較是否划算。',
         savingsMinor: 0,
+        lowSavingsMinor: null,
         effectiveDiscountPct: 0,
+        lowDiscountPct: null,
         valueRatio: 0,
+        lowRatio: null,
         costPerGameMinor: 0,
+        hasHistoricalLow: false,
         warning: null,
       };
     }
@@ -332,9 +338,13 @@
         headline: '請輸入 Bundle 價格',
         reason: `已選 ${selectedCount} 款（Steam 現價合計 ${formatMinorTotal(selectedSteamMinor, currency)}），填入方案金額即可判斷是否划算。`,
         savingsMinor: 0,
+        lowSavingsMinor: null,
         effectiveDiscountPct: 0,
+        lowDiscountPct: null,
         valueRatio: 0,
+        lowRatio: null,
         costPerGameMinor: 0,
+        hasHistoricalLow: false,
         warning: null,
       };
     }
@@ -346,9 +356,13 @@
         headline: '等待所選遊戲 Steam 價格',
         reason: '目前所選遊戲尚未取得有效 Steam 售價（或皆為免費遊戲）。',
         savingsMinor: 0,
+        lowSavingsMinor: null,
         effectiveDiscountPct: 0,
+        lowDiscountPct: null,
         valueRatio: 0,
+        lowRatio: null,
         costPerGameMinor: Math.round(bundleCostMinor / selectedCount),
+        hasHistoricalLow: false,
         warning: null,
       };
     }
@@ -360,6 +374,16 @@
     const savingsText = formatMinorTotal(Math.abs(savingsMinor), currency);
     const perGameText = formatMinorTotal(costPerGameMinor, currency);
 
+    const hasHistoricalLow =
+      historicalLowCount > 0 &&
+      typeof selectedHistoricalLowMinor === 'number' &&
+      selectedHistoricalLowMinor > 0;
+    const lowSavingsMinor = hasHistoricalLow ? selectedHistoricalLowMinor - bundleCostMinor : null;
+    const lowRatio = hasHistoricalLow ? selectedHistoricalLowMinor / bundleCostMinor : null;
+    const lowDiscountPct = hasHistoricalLow
+      ? Math.round((1 - bundleCostMinor / selectedHistoricalLowMinor) * 100)
+      : null;
+
     const warnings = [];
     if (selectedAvgReview !== null && selectedAvgReview < 65) {
       warnings.push(`所選遊戲平均好評率偏低 (${selectedAvgReview}%)`);
@@ -369,6 +393,84 @@
     }
     const warning = warnings.length > 0 ? warnings.join('；') : null;
 
+    if (valueRatio < 1.0) {
+      const lowExtra = hasHistoricalLow
+        ? `（史低合計僅 ${formatMinorTotal(selectedHistoricalLowMinor, currency)}）`
+        : '';
+      return {
+        verdict: 'poor',
+        emoji: '❌',
+        headline: '不划算，Steam 單買更省',
+        reason: `買包比現在 Steam 單買這 ${selectedCount} 款還貴 ${savingsText}${lowExtra}，直接到 Steam 單買就好。`,
+        savingsMinor,
+        lowSavingsMinor,
+        effectiveDiscountPct,
+        lowDiscountPct,
+        valueRatio: Number(valueRatio.toFixed(2)),
+        lowRatio: lowRatio !== null ? Number(lowRatio.toFixed(2)) : null,
+        costPerGameMinor,
+        hasHistoricalLow,
+        warning,
+      };
+    }
+
+    if (hasHistoricalLow) {
+      const lowTotalText = formatMinorTotal(selectedHistoricalLowMinor, currency);
+      const lowDiffText = formatMinorTotal(Math.abs(lowSavingsMinor), currency);
+
+      if (lowRatio >= 1.35 || (lowRatio >= 1.0 && valueRatio >= 2.5)) {
+        return {
+          verdict: 'great',
+          emoji: '🔥',
+          headline: '超級划算！比 Steam 史低還便宜',
+          reason: `就算全等 Steam 史低合計也要 ${lowTotalText}，買包還多省 ${lowDiffText}（比史低再省 ${lowDiscountPct}%，均價 ${perGameText}/款）！`,
+          savingsMinor,
+          lowSavingsMinor,
+          effectiveDiscountPct,
+          lowDiscountPct,
+          valueRatio: Number(valueRatio.toFixed(2)),
+          lowRatio: Number(lowRatio.toFixed(2)),
+          costPerGameMinor,
+          hasHistoricalLow,
+          warning,
+        };
+      }
+
+      if (lowRatio >= 1.0) {
+        return {
+          verdict: 'good',
+          emoji: '✅',
+          headline: '值得入手！低於 Steam 史低總價',
+          reason: `比 Steam 史低合計（${lowTotalText}）還省 ${lowDiffText}、比現價省 ${savingsText}（均價 ${perGameText}/款），直接買包很划算。`,
+          savingsMinor,
+          lowSavingsMinor,
+          effectiveDiscountPct,
+          lowDiscountPct,
+          valueRatio: Number(valueRatio.toFixed(2)),
+          lowRatio: Number(lowRatio.toFixed(2)),
+          costPerGameMinor,
+          hasHistoricalLow,
+          warning,
+        };
+      }
+
+      return {
+        verdict: 'fair',
+        emoji: '🤔',
+        headline: '普通，等 Steam 史低會更省',
+        reason: `雖比 Steam 現價省 ${savingsText}，但等 Steam 史低單買合計只要 ${lowTotalText}（比買包便宜 ${lowDiffText}），不急著玩建議等特賣。`,
+        savingsMinor,
+        lowSavingsMinor,
+        effectiveDiscountPct,
+        lowDiscountPct,
+        valueRatio: Number(valueRatio.toFixed(2)),
+        lowRatio: Number(lowRatio.toFixed(2)),
+        costPerGameMinor,
+        hasHistoricalLow,
+        warning,
+      };
+    }
+
     if (valueRatio >= 2.2) {
       return {
         verdict: 'great',
@@ -376,9 +478,13 @@
         headline: '超級划算！閉眼入手',
         reason: `比 Steam 直接買省 ${savingsText}（相當於 -${effectiveDiscountPct}%，均價 ${perGameText}/款），就算等特賣也很難更低。`,
         savingsMinor,
+        lowSavingsMinor: null,
         effectiveDiscountPct,
+        lowDiscountPct: null,
         valueRatio: Number(valueRatio.toFixed(2)),
+        lowRatio: null,
         costPerGameMinor,
+        hasHistoricalLow: false,
         warning,
       };
     }
@@ -390,36 +496,30 @@
         headline: '值得入手',
         reason: `比 Steam 現價省 ${savingsText}（相當於 -${effectiveDiscountPct}%，均價 ${perGameText}/款），近期想玩買包很划算。`,
         savingsMinor,
+        lowSavingsMinor: null,
         effectiveDiscountPct,
+        lowDiscountPct: null,
         valueRatio: Number(valueRatio.toFixed(2)),
+        lowRatio: null,
         costPerGameMinor,
-        warning,
-      };
-    }
-
-    if (valueRatio >= 1.0) {
-      return {
-        verdict: 'fair',
-        emoji: '🤔',
-        headline: '普通，可考慮等 Steam 特價',
-        reason: `僅比 Steam 現價省 ${savingsText}（-${effectiveDiscountPct}%）；若不急著玩，等 Steam 史低特賣可能更便宜。`,
-        savingsMinor,
-        effectiveDiscountPct,
-        valueRatio: Number(valueRatio.toFixed(2)),
-        costPerGameMinor,
+        hasHistoricalLow: false,
         warning,
       };
     }
 
     return {
-      verdict: 'poor',
-      emoji: '❌',
-      headline: '不划算，Steam 單買更省',
-      reason: `買包反而比單買這 ${selectedCount} 款貴了 ${savingsText}，建議直接到 Steam 單買想要的就好。`,
+      verdict: 'fair',
+      emoji: '🤔',
+      headline: '普通，可考慮等 Steam 特價',
+      reason: `僅比 Steam 現價省 ${savingsText}（-${effectiveDiscountPct}%）；若不急著玩，等 Steam 史低特賣可能更便宜。`,
       savingsMinor,
+      lowSavingsMinor: null,
       effectiveDiscountPct,
+      lowDiscountPct: null,
       valueRatio: Number(valueRatio.toFixed(2)),
+      lowRatio: null,
       costPerGameMinor,
+      hasHistoricalLow: false,
       warning,
     };
   }
@@ -928,6 +1028,15 @@
         </a>`
       : '';
 
+    // Historical lowest price markup
+    const hist = data.historicalLow || {};
+    let histShortHtml = '';
+    if (hist.available && hist.formatted && !price.isFree) {
+      histShortHtml = hist.isCurrentAtLowest
+        ? `<span class="hbsh-low-tag hbsh-low-now" title="目前 Steam 價格即為歷史低價">史低</span>`
+        : `<span class="hbsh-low-tag" title="Steam 歷史低價 ${escapeHtml(hist.formatted)}${hist.cut > 0 ? ` (-${hist.cut}%)` : ''}">史低 ${escapeHtml(hist.formatted)}</span>`;
+    }
+
     // Detailed hover tooltip
     const tooltipLines = [`Steam 對應遊戲：${data.steamName}`];
     if (price.available) {
@@ -936,6 +1045,11 @@
           ? `目前價格：${price.finalFormatted}（原價 ${price.initialFormatted}，-${price.discountPercent}%）`
           : `目前價格：${price.finalFormatted}`
       );
+    }
+    if (hist.available) {
+      const datePart = hist.timestamp ? `，${String(hist.timestamp).slice(0, 10)}` : '';
+      const cutPart = hist.cut > 0 ? `-${hist.cut}%` : '原價';
+      tooltipLines.push(`Steam 歷史低價：${hist.formatted}（${cutPart}${datePart}）`);
     }
     if (review.available) {
       tooltipLines.push(
@@ -984,6 +1098,7 @@
             <a class="hbsh-ov-price-pill hbsh-ov-link" href="${escapeHtml(data.storeUrl)}" target="_blank" rel="noopener noreferrer" title="${tooltipAttr}">
               ${createSteamSvg()}
               ${priceHtml}
+              ${histShortHtml}
               <span class="hbsh-external-arrow" aria-hidden="true">↗</span>
             </a>
           </div>
@@ -1059,6 +1174,10 @@
     let pricedSelectedCount = 0;
     let selectedOwnedCount = 0;
     let selectedSteamMinor = 0;
+    let selectedHistoricalLowMinor = 0;
+    let historicalLowCount = 0;
+    let totalHistoricalLowMinor = 0;
+    let totalHistoricalLowCount = 0;
     let selectedReviewSum = 0;
     let selectedReviewCount = 0;
 
@@ -1075,11 +1194,24 @@
       if (d.ownedOnEpic) epicOwnedCount++;
       if (d.wishlisted) wishlistCount++;
 
-      if (d.price && d.price.available && typeof d.price.finalMinor === 'number') {
+      const hasCurrentPrice = d.price && d.price.available && typeof d.price.finalMinor === 'number';
+      const hasHistLow =
+        d.historicalLow &&
+        d.historicalLow.available &&
+        typeof d.historicalLow.minor === 'number' &&
+        (!d.price?.currency || !d.historicalLow.currency || d.price.currency === d.historicalLow.currency);
+
+      if (hasCurrentPrice) {
         if (!currency && d.price.currency) currency = d.price.currency;
         totalMinor += d.price.finalMinor;
         if (!ownedAnywhere) {
           unownedMinor += d.price.finalMinor;
+        }
+        if (hasHistLow) {
+          totalHistoricalLowMinor += Math.min(d.price.finalMinor, d.historicalLow.minor);
+          totalHistoricalLowCount++;
+        } else {
+          totalHistoricalLowMinor += d.price.finalMinor;
         }
       }
 
@@ -1091,10 +1223,14 @@
       if (isWanted) {
         selectedCount++;
         if (ownedAnywhere) selectedOwnedCount++;
-        if (d.price && d.price.available && typeof d.price.finalMinor === 'number') {
-          if (d.price.finalMinor > 0) {
-            pricedSelectedCount++;
-            selectedSteamMinor += d.price.finalMinor;
+        if (hasCurrentPrice && d.price.finalMinor > 0) {
+          pricedSelectedCount++;
+          selectedSteamMinor += d.price.finalMinor;
+          if (hasHistLow) {
+            selectedHistoricalLowMinor += Math.min(d.price.finalMinor, d.historicalLow.minor);
+            historicalLowCount++;
+          } else {
+            selectedHistoricalLowMinor += d.price.finalMinor;
           }
         }
         if (d.review && d.review.available && typeof d.review.percent === 'number') {
@@ -1139,6 +1275,8 @@
       pricedSelectedCount,
       selectedOwnedCount,
       selectedSteamMinor,
+      selectedHistoricalLowMinor,
+      historicalLowCount,
       bundleCostMinor,
       selectedAvgReview,
       currency: effectiveCurrency,
@@ -1152,12 +1290,17 @@
       epicOwnedCount,
       wishlistCount,
       totalMinor,
+      totalHistoricalLowMinor,
+      totalHistoricalLowCount,
       unownedMinor,
       currency: effectiveCurrency,
       hasCurrency: Boolean(currency),
       avgReview: reviewCount > 0 ? Math.round(reviewSum / reviewCount) : null,
       selectedCount,
+      pricedSelectedCount,
       selectedSteamMinor,
+      selectedHistoricalLowMinor,
+      historicalLowCount,
       activeBundleMajor,
       autoConvertedMajor,
       evaluation,
@@ -1165,8 +1308,17 @@
   }
 
   function renderVerdictMarkup(metrics) {
-    const { evaluation, selectedCount, selectedSteamMinor, currency } = metrics;
+    const {
+      evaluation,
+      selectedCount,
+      pricedSelectedCount,
+      selectedSteamMinor,
+      selectedHistoricalLowMinor,
+      historicalLowCount,
+      currency,
+    } = metrics;
     const selectedTotalFormatted = formatMinorTotal(selectedSteamMinor, currency);
+    const selectedLowFormatted = formatMinorTotal(selectedHistoricalLowMinor, currency);
 
     let metaBadges = '';
     if (
@@ -1175,24 +1327,47 @@
       evaluation.verdict === 'fair' ||
       evaluation.verdict === 'poor'
     ) {
-      const pctText =
-        evaluation.effectiveDiscountPct >= 0
-          ? `-${evaluation.effectiveDiscountPct}%`
-          : `+${Math.abs(evaluation.effectiveDiscountPct)}%`;
-      metaBadges = `
-        <span class="hbsh-verdict-tags">
-          <span class="hbsh-vtag">${pctText}</span>
-          <span class="hbsh-vtag">${evaluation.valueRatio}x</span>
-        </span>
-      `;
+      if (evaluation.hasHistoricalLow && evaluation.lowDiscountPct !== null) {
+        const lowPctText =
+          evaluation.lowDiscountPct >= 0
+            ? `比史低 -${evaluation.lowDiscountPct}%`
+            : `比史低 +${Math.abs(evaluation.lowDiscountPct)}%`;
+        metaBadges = `
+          <span class="hbsh-verdict-tags">
+            <span class="hbsh-vtag">${lowPctText}</span>
+          </span>
+        `;
+      } else {
+        const pctText =
+          evaluation.effectiveDiscountPct >= 0
+            ? `-${evaluation.effectiveDiscountPct}%`
+            : `+${Math.abs(evaluation.effectiveDiscountPct)}%`;
+        metaBadges = `
+          <span class="hbsh-verdict-tags">
+            <span class="hbsh-vtag">${pctText}</span>
+            <span class="hbsh-vtag">${evaluation.valueRatio}x</span>
+          </span>
+        `;
+      }
     }
+
+    const histCompareHtml =
+      selectedCount > 0 && historicalLowCount > 0
+        ? `<div class="hbsh-selected-subline">
+            <span>Steam 史低合計${historicalLowCount < pricedSelectedCount ? `（${historicalLowCount}/${pricedSelectedCount} 有史低）` : ''}</span>
+            <strong class="hbsh-text-hist">${escapeHtml(selectedLowFormatted)}</strong>
+          </div>`
+        : '';
 
     return `
       ${
         selectedCount > 0
-          ? `<div class="hbsh-selected-line">
-              <span>已勾選 <strong>${selectedCount}</strong> 款</span>
-              <span>Steam 現價 <strong>${escapeHtml(selectedTotalFormatted)}</strong></span>
+          ? `<div class="hbsh-selected-box">
+              <div class="hbsh-selected-line">
+                <span>已勾選 <strong>${selectedCount}</strong> 款 • Steam 現價</span>
+                <strong>${escapeHtml(selectedTotalFormatted)}</strong>
+              </div>
+              ${histCompareHtml}
             </div>`
           : ''
       }

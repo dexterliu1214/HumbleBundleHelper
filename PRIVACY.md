@@ -15,6 +15,7 @@
   - 若你在 Chrome 瀏覽器中已登入 `store.steampowered.com`，擴充功能會直接向 Steam 官方端點 `https://store.steampowered.com/dynamicstore/userdata/` 讀取你的已擁有 AppID 清單與願望清單，以在 Humble Bundle 頁面上標示「已擁有」與「願望清單」。
   - 若你在設定中自行填寫選用的 Steam Web API Key 與 SteamID64，這些設定僅儲存於你的瀏覽器 `chrome.storage`，僅用於向 Steam 官方 `api.steampowered.com` 查詢你擁有的遊戲清單。
 - **Epic Games 擁有遊戲清單（選用，僅本機使用）**：當你主動在 Popup 點擊「同步 Epic 遊戲庫」時，擴充功能會向 Epic 官方帳號交易紀錄端點（`epicgames.com/account/v2/payment/ajaxGetOrderHistory`）讀取你已領取/購買的遊戲名稱並僅儲存在本機 `chrome.storage.local`，用於標示「✓ Epic 已有」。
+- **Steam 歷史低價資料**：向公開的 Augmented Steam / IsThereAnyDeal 價格查詢端點（`https://api.augmentedsteam.com/prices/v2`）僅傳送遊戲 AppID 與地區代碼（如 `TW`）以取得 Steam 歷史低價，不包含任何使用者個人資料。
 - **匯率資料**：向 `https://open.er-api.com/v6/latest/USD` 取得公開匯率以換算 Bundle 價格。此請求不包含任何使用者資訊。
 - **頁面解析規則**：每 24 小時向本開源專案的 `selectors.json`（`raw.githubusercontent.com`）讀取純 JSON CSS 選擇器設定檔以因應網站改版。此請求不包含任何使用者資訊，且不含任何遠端執行程式碼。
 

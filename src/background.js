@@ -6,6 +6,7 @@ import {
   buildEpicTitleIndex,
   buildSearchQueries,
   formatHistogramReviews,
+  formatHistoricalLow,
   formatMetacritic,
   formatReviewSummary,
   formatSteamPrice,
@@ -19,8 +20,15 @@ import {
   validateAndMergeSelectorConfig,
 } from './shared.js';
 
-const GAME_CACHE_PREFIX = 'hbsh_game_v6:';
-const LEGACY_CACHE_PREFIXES = ['hbsh_game:', 'hbsh_game_v2:', 'hbsh_game_v3:', 'hbsh_game_v4:', 'hbsh_game_v5:'];
+const GAME_CACHE_PREFIX = 'hbsh_game_v7:';
+const LEGACY_CACHE_PREFIXES = [
+  'hbsh_game:',
+  'hbsh_game_v2:',
+  'hbsh_game_v3:',
+  'hbsh_game_v4:',
+  'hbsh_game_v5:',
+  'hbsh_game_v6:',
+];
 const USERDATA_CACHE_KEY = 'hbsh_steam_userdata';
 const EPIC_LIBRARY_CACHE_KEY = 'hbsh_epic_library';
 const RATES_CACHE_KEY = 'hbsh_fx_rates';
@@ -404,6 +412,33 @@ async function fetchStoreBrowseItem(appId, countryCode) {
   return null;
 }
 
+async function fetchSteamHistoricalLow(appId, countryCode) {
+  try {
+    const data = await fetchJsonWithRetry(
+      'https://api.augmentedsteam.com/prices/v2',
+      {
+        method: 'POST',
+        credentials: 'omit',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          country: (countryCode || 'TW').toUpperCase(),
+          apps: [Number(appId)],
+          subs: [],
+          bundles: [],
+          voucher: false,
+          shops: [61], // Steam store only
+        }),
+      },
+      1
+    );
+    return data?.prices?.[`app/${appId}`] || null;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchAppMetacritic(appId) {
   const url =
     `https://store.steampowered.com/api/appdetails` +
@@ -540,9 +575,10 @@ async function lookupGameMetadata({ title, knownAppId = null, forceRefresh = fal
       return notFoundResult;
     }
 
-    const [storeItem, metacriticData] = await Promise.all([
+    const [storeItem, metacriticData, itadEntry] = await Promise.all([
       fetchStoreBrowseItem(appId, countryCode),
       fetchAppMetacritic(appId),
+      fetchSteamHistoricalLow(appId, countryCode),
     ]);
 
     let review = formatStoreBrowseReviews(storeItem?.reviews);
@@ -569,6 +605,12 @@ async function lookupGameMetadata({ title, knownAppId = null, forceRefresh = fal
       countryCode,
     });
 
+    const historicalLow = formatHistoricalLow({
+      itadEntry,
+      currentPrice: price,
+      countryCode,
+    });
+
     const metacritic = formatMetacritic({
       metacriticData,
       appDetails,
@@ -583,6 +625,7 @@ async function lookupGameMetadata({ title, knownAppId = null, forceRefresh = fal
       steamName: storeItem?.name || appDetails?.name || searchMatch?.name || title,
       storeUrl: `https://store.steampowered.com/app/${appId}/`,
       price,
+      historicalLow,
       review,
       metacritic,
       matchScore: searchMatch?.matchScore ?? 1,

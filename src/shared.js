@@ -870,7 +870,72 @@ export function convertCurrency(amount, fromCurrency, toCurrency, rates = FALLBA
 }
 
 /**
- * Evaluate whether buying a bundle is worthwhile given selected games and bundle cost.
+ * Normalize Steam historical lowest price from Augmented Steam / ITAD prices/v2 response.
+ */
+export function formatHistoricalLow({
+  itadEntry = null,
+  currentPrice = null,
+  countryCode = 'TW',
+} = {}) {
+  const region = SUPPORTED_REGIONS.find((r) => r.code === countryCode) || SUPPORTED_REGIONS[0];
+  const lowest = itadEntry?.lowest || null;
+  const amountInt =
+    typeof lowest?.price?.amountInt === 'number'
+      ? lowest.price.amountInt
+      : typeof lowest?.price?.amount === 'number'
+        ? Math.round(lowest.price.amount * 100)
+        : null;
+
+  if (amountInt === null || Number.isNaN(amountInt) || amountInt < 0) {
+    return {
+      available: false,
+      minor: null,
+      currency: currentPrice?.currency || region.currency,
+      cut: 0,
+      formatted: '',
+      timestamp: null,
+      historyUrl: itadEntry?.urls?.history || null,
+      isCurrentAtLowest: false,
+    };
+  }
+
+  const currency = (lowest?.price?.currency || currentPrice?.currency || region.currency).toUpperCase();
+  let effectiveMinor = amountInt;
+  let cut = Number(lowest?.cut || 0);
+
+  // If current Steam sale price is even lower than cached ITAD historical low, use current price
+  if (
+    currentPrice?.available &&
+    typeof currentPrice.finalMinor === 'number' &&
+    currentPrice.currency?.toUpperCase() === currency &&
+    currentPrice.finalMinor < effectiveMinor
+  ) {
+    effectiveMinor = currentPrice.finalMinor;
+    cut = Math.max(cut, Number(currentPrice.discountPercent || 0));
+  }
+
+  const isCurrentAtLowest = Boolean(
+    currentPrice?.available &&
+      typeof currentPrice.finalMinor === 'number' &&
+      currentPrice.finalMinor > 0 &&
+      currentPrice.finalMinor <= effectiveMinor
+  );
+
+  return {
+    available: true,
+    minor: effectiveMinor,
+    currency,
+    cut,
+    formatted: effectiveMinor === 0 ? '免費' : formatMinorCurrency(effectiveMinor, currency),
+    timestamp: lowest?.timestamp || null,
+    historyUrl: itadEntry?.urls?.history || null,
+    isCurrentAtLowest,
+  };
+}
+
+/**
+ * Evaluate whether buying a bundle is worthwhile given selected games, Steam current prices,
+ * Steam historical lowest prices, and bundle cost.
  * All monetary amounts are in minor units (cents, i.e. 100 = 1.00).
  */
 export function evaluateBundleValue({
@@ -878,6 +943,8 @@ export function evaluateBundleValue({
   pricedSelectedCount = 0,
   selectedOwnedCount = 0,
   selectedSteamMinor = 0,
+  selectedHistoricalLowMinor = null,
+  historicalLowCount = 0,
   bundleCostMinor = null,
   selectedAvgReview = null,
   currency = 'TWD',
@@ -887,11 +954,15 @@ export function evaluateBundleValue({
       verdict: 'none',
       emoji: '👆',
       headline: '勾選卡片上的「想要」開始評估',
-      reason: '勾選你真正想玩的遊戲，立即比較 Steam 單買與買包的價差。',
+      reason: '勾選你真正想玩的遊戲，立即與 Steam 現價及史低價比較是否划算。',
       savingsMinor: 0,
+      lowSavingsMinor: null,
       effectiveDiscountPct: 0,
+      lowDiscountPct: null,
       valueRatio: 0,
+      lowRatio: null,
       costPerGameMinor: 0,
+      hasHistoricalLow: false,
       warning: null,
     };
   }
@@ -903,9 +974,13 @@ export function evaluateBundleValue({
       headline: '請輸入或選擇 Bundle 價格',
       reason: `已選 ${selectedCount} 款遊戲（Steam 現價合計 ${formatMinorCurrency(selectedSteamMinor, currency)}），填入方案價格即可算出划算度。`,
       savingsMinor: 0,
+      lowSavingsMinor: null,
       effectiveDiscountPct: 0,
+      lowDiscountPct: null,
       valueRatio: 0,
+      lowRatio: null,
       costPerGameMinor: 0,
+      hasHistoricalLow: false,
       warning: null,
     };
   }
@@ -917,9 +992,13 @@ export function evaluateBundleValue({
       headline: '等待所選遊戲 Steam 價格載入',
       reason: '目前所選遊戲尚未取得有效的 Steam 售價（或皆為免費遊戲）。',
       savingsMinor: 0,
+      lowSavingsMinor: null,
       effectiveDiscountPct: 0,
+      lowDiscountPct: null,
       valueRatio: 0,
+      lowRatio: null,
       costPerGameMinor: Math.round(bundleCostMinor / selectedCount),
+      hasHistoricalLow: false,
       warning: null,
     };
   }
@@ -931,6 +1010,17 @@ export function evaluateBundleValue({
   const savingsText = formatMinorCurrency(Math.abs(savingsMinor), currency);
   const perGameText = formatMinorCurrency(costPerGameMinor, currency);
 
+  const hasHistoricalLow =
+    historicalLowCount > 0 &&
+    typeof selectedHistoricalLowMinor === 'number' &&
+    selectedHistoricalLowMinor > 0;
+
+  const lowSavingsMinor = hasHistoricalLow ? selectedHistoricalLowMinor - bundleCostMinor : null;
+  const lowRatio = hasHistoricalLow ? selectedHistoricalLowMinor / bundleCostMinor : null;
+  const lowDiscountPct = hasHistoricalLow
+    ? Math.round((1 - bundleCostMinor / selectedHistoricalLowMinor) * 100)
+    : null;
+
   const warnings = [];
   if (selectedAvgReview !== null && selectedAvgReview < 65) {
     warnings.push(`所選遊戲平均好評率偏低（${selectedAvgReview}%）`);
@@ -940,6 +1030,88 @@ export function evaluateBundleValue({
   }
   const warning = warnings.length > 0 ? warnings.join('；') : null;
 
+  // 1. Worse than current Steam price -> always poor
+  if (valueRatio < 1.0) {
+    const lowExtra = hasHistoricalLow
+      ? `（史低合計僅 ${formatMinorCurrency(selectedHistoricalLowMinor, currency)}）`
+      : '';
+    return {
+      verdict: 'poor',
+      emoji: '❌',
+      headline: '不划算，Steam 單買更省',
+      reason: `買包比現在 Steam 單買這 ${selectedCount} 款還貴 ${savingsText}${lowExtra}，直接到 Steam 單買就好。`,
+      savingsMinor,
+      lowSavingsMinor,
+      effectiveDiscountPct,
+      lowDiscountPct,
+      valueRatio: Number(valueRatio.toFixed(2)),
+      lowRatio: lowRatio !== null ? Number(lowRatio.toFixed(2)) : null,
+      costPerGameMinor,
+      hasHistoricalLow,
+      warning,
+    };
+  }
+
+  // 2. Historical-low-aware verdict (most accurate benchmark!)
+  if (hasHistoricalLow) {
+    const lowTotalText = formatMinorCurrency(selectedHistoricalLowMinor, currency);
+    const lowDiffText = formatMinorCurrency(Math.abs(lowSavingsMinor), currency);
+
+    if (lowRatio >= 1.35 || (lowRatio >= 1.0 && valueRatio >= 2.5)) {
+      return {
+        verdict: 'great',
+        emoji: '🔥',
+        headline: '超級划算！比 Steam 史低還便宜',
+        reason: `就算全等 Steam 史低合計也要 ${lowTotalText}，買包還多省 ${lowDiffText}（比史低再省 ${lowDiscountPct}%，均價 ${perGameText}/款）！`,
+        savingsMinor,
+        lowSavingsMinor,
+        effectiveDiscountPct,
+        lowDiscountPct,
+        valueRatio: Number(valueRatio.toFixed(2)),
+        lowRatio: Number(lowRatio.toFixed(2)),
+        costPerGameMinor,
+        hasHistoricalLow,
+        warning,
+      };
+    }
+
+    if (lowRatio >= 1.0) {
+      return {
+        verdict: 'good',
+        emoji: '✅',
+        headline: '值得入手！低於 Steam 史低總價',
+        reason: `比 Steam 史低合計（${lowTotalText}）還省 ${lowDiffText}、比現價省 ${savingsText}（均價 ${perGameText}/款），直接買包很划算。`,
+        savingsMinor,
+        lowSavingsMinor,
+        effectiveDiscountPct,
+        lowDiscountPct,
+        valueRatio: Number(valueRatio.toFixed(2)),
+        lowRatio: Number(lowRatio.toFixed(2)),
+        costPerGameMinor,
+        hasHistoricalLow,
+        warning,
+      };
+    }
+
+    // Cheaper than current price, but waiting for Steam historical low would be cheaper
+    return {
+      verdict: 'fair',
+      emoji: '🤔',
+      headline: '普通，等 Steam 史低會更省',
+      reason: `雖比 Steam 現價省 ${savingsText}，但等 Steam 史低單買合計只要 ${lowTotalText}（比買包便宜 ${lowDiffText}），不急著玩建議等特賣。`,
+      savingsMinor,
+      lowSavingsMinor,
+      effectiveDiscountPct,
+      lowDiscountPct,
+      valueRatio: Number(valueRatio.toFixed(2)),
+      lowRatio: Number(lowRatio.toFixed(2)),
+      costPerGameMinor,
+      hasHistoricalLow,
+      warning,
+    };
+  }
+
+  // 3. Fallback verdict when historical low data isn't available
   if (valueRatio >= 2.2) {
     return {
       verdict: 'great',
@@ -947,9 +1119,13 @@ export function evaluateBundleValue({
       headline: '超級划算！閉眼入手',
       reason: `比 Steam 直接買省 ${savingsText}（相當於 -${effectiveDiscountPct}%，均價 ${perGameText}/款），就算等特賣也很難更低。`,
       savingsMinor,
+      lowSavingsMinor: null,
       effectiveDiscountPct,
+      lowDiscountPct: null,
       valueRatio: Number(valueRatio.toFixed(2)),
+      lowRatio: null,
       costPerGameMinor,
+      hasHistoricalLow: false,
       warning,
     };
   }
@@ -961,36 +1137,30 @@ export function evaluateBundleValue({
       headline: '值得入手',
       reason: `比 Steam 現價省 ${savingsText}（相當於 -${effectiveDiscountPct}%，均價 ${perGameText}/款），近期想玩買包很划算。`,
       savingsMinor,
+      lowSavingsMinor: null,
       effectiveDiscountPct,
+      lowDiscountPct: null,
       valueRatio: Number(valueRatio.toFixed(2)),
+      lowRatio: null,
       costPerGameMinor,
-      warning,
-    };
-  }
-
-  if (valueRatio >= 1.0) {
-    return {
-      verdict: 'fair',
-      emoji: '🤔',
-      headline: '普通，可考慮等 Steam 特價',
-      reason: `僅比 Steam 現價省 ${savingsText}（-${effectiveDiscountPct}%）；若不急著玩，等 Steam 史低特賣可能更便宜。`,
-      savingsMinor,
-      effectiveDiscountPct,
-      valueRatio: Number(valueRatio.toFixed(2)),
-      costPerGameMinor,
+      hasHistoricalLow: false,
       warning,
     };
   }
 
   return {
-    verdict: 'poor',
-    emoji: '❌',
-    headline: '不划算，Steam 單買更省',
-    reason: `買包反而比單買這 ${selectedCount} 款貴了 ${savingsText}，建議直接到 Steam 單買想要的就好。`,
+    verdict: 'fair',
+    emoji: '🤔',
+    headline: '普通，可考慮等 Steam 特價',
+    reason: `僅比 Steam 現價省 ${savingsText}（-${effectiveDiscountPct}%）；若不急著玩，等 Steam 史低特賣可能更便宜。`,
     savingsMinor,
+    lowSavingsMinor: null,
     effectiveDiscountPct,
+    lowDiscountPct: null,
     valueRatio: Number(valueRatio.toFixed(2)),
+    lowRatio: null,
     costPerGameMinor,
+    hasHistoricalLow: false,
     warning,
   };
 }

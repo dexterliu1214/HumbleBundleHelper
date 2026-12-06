@@ -12,6 +12,7 @@ import {
   extractSteamAppIdFromUrl,
   formatCompactCount,
   formatHistogramReviews,
+  formatHistoricalLow,
   formatMetacritic,
   formatReviewSummary,
   formatSteamPrice,
@@ -380,6 +381,67 @@ describe('bundle value evaluation', () => {
     assert.equal(res.verdict, 'poor');
     assert.ok(res.warning.includes('偏低'));
     assert.ok(res.warning.includes('已擁有'));
+  });
+
+  it('normalizes Steam historical low from Augmented Steam / ITAD data', () => {
+    const hist = formatHistoricalLow({
+      itadEntry: {
+        lowest: {
+          price: { amount: 76, amountInt: 7600, currency: 'TWD' },
+          cut: 50,
+          timestamp: '2026-05-02T19:21:49+02:00',
+        },
+        urls: { history: 'https://isthereanydeal.com/game/a-short-hike/history/' },
+      },
+      currentPrice: { available: true, finalMinor: 15200, currency: 'TWD', discountPercent: 0 },
+      countryCode: 'TW',
+    });
+    assert.equal(hist.available, true);
+    assert.equal(hist.minor, 7600);
+    assert.equal(hist.formatted, 'NT$ 76');
+    assert.equal(hist.cut, 50);
+    assert.equal(hist.isCurrentAtLowest, false);
+  });
+
+  it('evaluates bundle value against Steam historical low prices accurately', () => {
+    // Even cheaper than Steam historical low sum by >= 1.35x -> great
+    const greatLow = evaluateBundleValue({
+      selectedCount: 3,
+      pricedSelectedCount: 3,
+      selectedSteamMinor: 130000,
+      selectedHistoricalLowMinor: 68000,
+      historicalLowCount: 3,
+      bundleCostMinor: 45500,
+      currency: 'TWD',
+    });
+    assert.equal(greatLow.verdict, 'great');
+    assert.equal(greatLow.hasHistoricalLow, true);
+    assert.equal(greatLow.lowDiscountPct, 33);
+
+    // Cheaper than Steam historical low sum (1.0x - 1.34x) -> good
+    const goodLow = evaluateBundleValue({
+      selectedCount: 2,
+      pricedSelectedCount: 2,
+      selectedSteamMinor: 90000,
+      selectedHistoricalLowMinor: 52000,
+      historicalLowCount: 2,
+      bundleCostMinor: 45500,
+      currency: 'TWD',
+    });
+    assert.equal(goodLow.verdict, 'good');
+
+    // Cheaper than current price, but MORE expensive than waiting for Steam historical low -> fair
+    const fairLow = evaluateBundleValue({
+      selectedCount: 2,
+      pricedSelectedCount: 2,
+      selectedSteamMinor: 90000,
+      selectedHistoricalLowMinor: 38000,
+      historicalLowCount: 2,
+      bundleCostMinor: 45500,
+      currency: 'TWD',
+    });
+    assert.equal(fairLow.verdict, 'fair');
+    assert.ok(fairLow.headline.includes('史低'));
   });
 });
 

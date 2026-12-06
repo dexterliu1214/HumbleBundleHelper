@@ -337,6 +337,21 @@
   color: #66c0f4;
 }
 
+.hbsh-low-tag {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(102, 192, 244, 0.14);
+  color: #93c5fd;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.hbsh-low-now {
+  background: rgba(74, 222, 128, 0.22);
+  color: #86efac;
+}
+
 .hbsh-price-old {
   font-size: 11px;
   color: #8f98a0;
@@ -705,17 +720,36 @@
   cursor: pointer;
 }
 
+.hbsh-selected-box {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 6px;
+}
+
 .hbsh-selected-line {
   display: flex;
   align-items: center;
   justify-content: space-between;
   font-size: 11.5px;
   color: #c7d5e0;
-  margin-bottom: 6px;
 }
 
 .hbsh-selected-line strong {
   color: #ffffff;
+}
+
+.hbsh-selected-subline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #93a7b8;
+}
+
+.hbsh-text-hist {
+  color: #7dd3fc;
+  font-weight: 700;
 }
 
 .hbsh-verdict {
