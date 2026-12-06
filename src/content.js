@@ -2,6 +2,7 @@
   'use strict';
 
   const BADGE_CLASS = 'hbsh-badge';
+  const HOST_CLASS = 'hbsh-card-host';
   const OWNED_CARD_CLASS = 'hbsh-card-owned';
   const WANTED_CARD_CLASS = 'hbsh-card-wanted';
   const SUMMARY_ID = 'hbsh-summary-bar';
@@ -595,10 +596,8 @@
         titleEl?.textContent ||
         card.querySelector('img[alt]')?.getAttribute('alt') ||
         '';
-      const mountEl =
-        safeQuerySelector(card, legacyCfg.mount) ||
-        titleEl?.parentElement ||
-        card;
+      const imgHost = card.querySelector('.item-image, .dd-image-box, img')?.parentElement;
+      const mountEl = imgHost || safeQuerySelector(card, legacyCfg.mount) || card;
       addItem(card, mountEl, title, 'bundle', 'append');
     }
 
@@ -611,10 +610,8 @@
         titleEl?.textContent ||
         card.querySelector('img[alt]')?.getAttribute('alt') ||
         '';
-      const mountEl =
-        safeQuerySelector(card, choiceCfg.mount) ||
-        titleEl?.parentElement ||
-        card;
+      const imgHost = card.querySelector('.content-choice-image, img')?.parentElement;
+      const mountEl = imgHost || safeQuerySelector(card, choiceCfg.mount) || card;
       addItem(card, mountEl, title, 'choice', 'append');
     }
 
@@ -629,7 +626,8 @@
         }
         const titleEl = safeQuerySelector(card, storeCfg.title);
         if (!titleEl) continue;
-        const mountEl = safeQuerySelector(card, storeCfg.mount) || titleEl.parentElement || card;
+        const imgHost = card.querySelector('.entity-image, img')?.parentElement;
+        const mountEl = imgHost || safeQuerySelector(card, storeCfg.mount) || card;
         addItem(card, mountEl, titleEl.textContent, 'store-card', 'append');
       }
 
@@ -703,22 +701,26 @@
   }
 
   function createBadgeElement(layout) {
+    const isOverlay = layout !== 'store-detail';
     const badge = document.createElement('div');
-    badge.className = `${BADGE_CLASS} hbsh-layout-${layout} hbsh-state-loading`;
-    badge.innerHTML = `
-      <div class="hbsh-row hbsh-loading-row">
-        ${createSteamSvg()}
-        <span class="hbsh-loading-text">讀取 Steam 價格與評價...</span>
-      </div>
-    `;
+    badge.className = `${BADGE_CLASS} ${isOverlay ? 'hbsh-mode-overlay' : 'hbsh-mode-inline'} hbsh-layout-${layout} hbsh-state-loading`;
 
-    // Prevent clicks on our badge from opening Humble Bundle's item modal
-    badge.addEventListener('click', (e) => {
-      e.stopPropagation();
-    });
-    badge.addEventListener('mousedown', (e) => {
-      e.stopPropagation();
-    });
+    if (isOverlay) {
+      badge.innerHTML = `
+        <div class="hbsh-ov-top"></div>
+        <div class="hbsh-ov-bottom hbsh-ov-loading">
+          ${createSteamSvg()}
+          <span class="hbsh-loading-text">讀取 Steam...</span>
+        </div>
+      `;
+    } else {
+      badge.innerHTML = `
+        <div class="hbsh-row hbsh-loading-row">
+          ${createSteamSvg()}
+          <span class="hbsh-loading-text">讀取 Steam 價格與評價...</span>
+        </div>
+      `;
+    }
 
     return badge;
   }
@@ -773,17 +775,28 @@
       'hbsh-state-wanted'
     );
 
+    const isOverlay = badgeEl.classList.contains('hbsh-mode-overlay');
     const isWanted = wantedKeys.has(normalizeKey(title));
 
     if (!data || data.error) {
       badgeEl.classList.add('hbsh-state-notfound');
       const searchUrl = `https://store.steampowered.com/search/?term=${encodeURIComponent(title)}`;
-      badgeEl.innerHTML = `
-        <a class="hbsh-link hbsh-row" href="${searchUrl}" target="_blank" rel="noopener noreferrer" title="點擊前往 Steam 手動搜尋">
-          ${createSteamSvg()}
-          <span class="hbsh-muted">Steam 查詢失敗，點擊搜尋 ↗</span>
-        </a>
-      `;
+      if (isOverlay) {
+        badgeEl.innerHTML = `
+          <div class="hbsh-ov-top"></div>
+          <a class="hbsh-ov-bottom hbsh-ov-link" href="${searchUrl}" target="_blank" rel="noopener noreferrer" title="點擊前往 Steam 手動搜尋">
+            ${createSteamSvg()}
+            <span class="hbsh-muted">查詢失敗 • 搜尋 ↗</span>
+          </a>
+        `;
+      } else {
+        badgeEl.innerHTML = `
+          <a class="hbsh-link hbsh-row" href="${searchUrl}" target="_blank" rel="noopener noreferrer" title="點擊前往 Steam 手動搜尋">
+            ${createSteamSvg()}
+            <span class="hbsh-muted">Steam 查詢失敗，點擊搜尋 ↗</span>
+          </a>
+        `;
+      }
       applyCardStates(cardEl, { isOwned: false, isWanted: false });
       return;
     }
@@ -792,12 +805,22 @@
       badgeEl.classList.add('hbsh-state-notfound');
       const searchUrl =
         data.searchUrl || `https://store.steampowered.com/search/?term=${encodeURIComponent(title)}`;
-      badgeEl.innerHTML = `
-        <a class="hbsh-link hbsh-row" href="${searchUrl}" target="_blank" rel="noopener noreferrer" title="在 Steam 商店搜尋「${escapeHtml(title)}」">
-          ${createSteamSvg()}
-          <span class="hbsh-muted">Steam 查無資料 • 手動搜尋 ↗</span>
-        </a>
-      `;
+      if (isOverlay) {
+        badgeEl.innerHTML = `
+          <div class="hbsh-ov-top"></div>
+          <a class="hbsh-ov-bottom hbsh-ov-link" href="${searchUrl}" target="_blank" rel="noopener noreferrer" title="在 Steam 商店搜尋「${escapeHtml(title)}」">
+            ${createSteamSvg()}
+            <span class="hbsh-muted">Steam 查無資料 • 搜尋 ↗</span>
+          </a>
+        `;
+      } else {
+        badgeEl.innerHTML = `
+          <a class="hbsh-link hbsh-row" href="${searchUrl}" target="_blank" rel="noopener noreferrer" title="在 Steam 商店搜尋「${escapeHtml(title)}」">
+            ${createSteamSvg()}
+            <span class="hbsh-muted">Steam 查無資料 • 手動搜尋 ↗</span>
+          </a>
+        `;
+      }
       applyCardStates(cardEl, { isOwned: false, isWanted: false });
       return;
     }
@@ -874,33 +897,49 @@
     }
     tooltipLines.push('點擊開啟 Steam 商店頁面');
 
-    const showWantToggle = !badgeEl.classList.contains('hbsh-layout-store-detail');
-
-    badgeEl.innerHTML = `
-      <a class="hbsh-link" href="${escapeHtml(data.storeUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(tooltipLines.join('\n'))}">
-        <div class="hbsh-row hbsh-row-top">
+    if (isOverlay) {
+      badgeEl.innerHTML = `
+        <div class="hbsh-ov-top">
+          <label class="hbsh-want-pill ${isWanted ? 'hbsh-want-checked' : ''}" title="勾選真正想要的遊戲，右下角自動判斷買這包划不划算">
+            <input type="checkbox" class="hbsh-want-input" ${isWanted ? 'checked' : ''} />
+            <span>${isWanted ? '已選' : '想要'}</span>
+          </label>
+          ${statusPill}
+        </div>
+        <a class="hbsh-ov-bottom hbsh-ov-link" href="${escapeHtml(data.storeUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(tooltipLines.join('\n'))}">
           <div class="hbsh-price-group">
             ${createSteamSvg()}
             ${priceHtml}
           </div>
-          ${statusPill}
-        </div>
-        <div class="hbsh-row hbsh-row-bottom">
-          ${reviewHtml}
-          <span class="hbsh-external-arrow" aria-hidden="true">↗</span>
-        </div>
-      </a>
-      ${
-        showWantToggle
-          ? `<div class="hbsh-want-bar">
-              <label class="hbsh-want-label ${isWanted ? 'hbsh-want-checked' : ''}" title="勾選真正想要的遊戲，右下角自動判斷買這包划不划算">
-                <input type="checkbox" class="hbsh-want-input" ${isWanted ? 'checked' : ''} />
-                <span>${isWanted ? '✓ 已勾選想要' : '勾選想要（算划算度）'}</span>
-              </label>
-            </div>`
-          : ''
-      }
-    `;
+          <div class="hbsh-ov-review-group">
+            ${reviewHtml}
+            <span class="hbsh-external-arrow" aria-hidden="true">↗</span>
+          </div>
+        </a>
+      `;
+    } else {
+      badgeEl.innerHTML = `
+        <a class="hbsh-link" href="${escapeHtml(data.storeUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(tooltipLines.join('\n'))}">
+          <div class="hbsh-row hbsh-row-top">
+            <div class="hbsh-price-group">
+              ${createSteamSvg()}
+              ${priceHtml}
+            </div>
+            ${statusPill}
+          </div>
+          <div class="hbsh-row hbsh-row-bottom">
+            ${reviewHtml}
+            <span class="hbsh-external-arrow" aria-hidden="true">↗</span>
+          </div>
+        </a>
+      `;
+    }
+
+    // Stop clicks on interactive overlay children from bubbling to legacy card containers
+    badgeEl.querySelectorAll('a, label').forEach((el) => {
+      el.addEventListener('click', (e) => e.stopPropagation());
+      el.addEventListener('mousedown', (e) => e.stopPropagation());
+    });
 
     const checkbox = badgeEl.querySelector('.hbsh-want-input');
     if (checkbox) {
@@ -1349,6 +1388,7 @@
 
   function clearAllInjections() {
     document.querySelectorAll(`.${BADGE_CLASS}`).forEach((el) => el.remove());
+    document.querySelectorAll(`.${HOST_CLASS}`).forEach((el) => el.classList.remove(HOST_CLASS));
     document.querySelectorAll(`.${OWNED_CARD_CLASS}, .${WANTED_CARD_CLASS}`).forEach((el) => {
       el.classList.remove(OWNED_CARD_CLASS, WANTED_CARD_CLASS);
       delete el.dataset.hbshTitle;
@@ -1385,8 +1425,14 @@
     const badgeEl = createBadgeElement(layout);
 
     if (insertPosition === 'afterend') {
+      if (layout !== 'store-detail' && mountEl.parentElement) {
+        mountEl.parentElement.classList.add(HOST_CLASS);
+      }
       mountEl.insertAdjacentElement('afterend', badgeEl);
     } else {
+      if (layout !== 'store-detail') {
+        mountEl.classList.add(HOST_CLASS);
+      }
       mountEl.appendChild(badgeEl);
     }
 
