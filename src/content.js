@@ -9,6 +9,7 @@
   const OWNED_CARD_CLASS = 'hbsh-card-owned';
   const WANTED_CARD_CLASS = 'hbsh-card-wanted';
   const SUMMARY_ID = 'hbsh-summary-bar';
+  const SUMMARY_POS_STORAGE_KEY = 'hbsh_summary_pos';
 
   const FALLBACK_USD_RATES = {
     USD: 1,
@@ -167,7 +168,127 @@
   let scanTimer = null;
   let lastUrl = location.href;
   let summaryCollapsed = false;
+  let summaryPos = null; // { left, top } | null (default bottom-right)
+  let summarySuppressClick = false;
   let isInitialized = false;
+
+  function loadSummaryPos() {
+    try {
+      const raw = localStorage.getItem(SUMMARY_POS_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (
+        parsed &&
+        typeof parsed.left === 'number' &&
+        typeof parsed.top === 'number' &&
+        !Number.isNaN(parsed.left) &&
+        !Number.isNaN(parsed.top)
+      ) {
+        summaryPos = { left: parsed.left, top: parsed.top };
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function saveSummaryPos(pos) {
+    summaryPos = pos;
+    try {
+      if (pos) {
+        localStorage.setItem(SUMMARY_POS_STORAGE_KEY, JSON.stringify(pos));
+      } else {
+        localStorage.removeItem(SUMMARY_POS_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function clampSummaryPosition(left, top, bar) {
+    const margin = 8;
+    const rect = bar.getBoundingClientRect();
+    const width = rect.width || 345;
+    const height = rect.height || 160;
+    const maxLeft = Math.max(margin, window.innerWidth - width - margin);
+    const maxTop = Math.max(margin, window.innerHeight - height - margin);
+    return {
+      left: Math.round(Math.min(Math.max(left, margin), maxLeft)),
+      top: Math.round(Math.min(Math.max(top, margin), maxTop)),
+    };
+  }
+
+  function applySummaryPosition(bar) {
+    if (!bar) return;
+    if (!summaryPos) {
+      bar.style.left = '';
+      bar.style.top = '';
+      bar.style.right = '18px';
+      bar.style.bottom = '18px';
+      return;
+    }
+    const clamped = clampSummaryPosition(summaryPos.left, summaryPos.top, bar);
+    bar.style.right = 'auto';
+    bar.style.bottom = 'auto';
+    bar.style.left = `${clamped.left}px`;
+    bar.style.top = `${clamped.top}px`;
+  }
+
+  function bindSummaryDrag(bar, handleEl) {
+    if (!bar || !handleEl) return;
+
+    handleEl.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const target = e.target;
+      if (target instanceof Element && target.closest('.hbsh-icon-btn, input, a')) {
+        return;
+      }
+
+      const rect = bar.getBoundingClientRect();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const originLeft = rect.left;
+      const originTop = rect.top;
+      let dragging = false;
+
+      const onMove = (moveEvent) => {
+        const dx = moveEvent.clientX - startX;
+        const dy = moveEvent.clientY - startY;
+        if (!dragging && Math.hypot(dx, dy) < 4) return;
+
+        if (!dragging) {
+          dragging = true;
+          bar.classList.add('hbsh-dragging');
+        }
+
+        moveEvent.preventDefault();
+        const next = clampSummaryPosition(originLeft + dx, originTop + dy, bar);
+        summaryPos = next;
+        bar.style.right = 'auto';
+        bar.style.bottom = 'auto';
+        bar.style.left = `${next.left}px`;
+        bar.style.top = `${next.top}px`;
+      };
+
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        bar.classList.remove('hbsh-dragging');
+
+        if (dragging) {
+          summarySuppressClick = true;
+          saveSummaryPos(summaryPos);
+          setTimeout(() => {
+            summarySuppressClick = false;
+          }, 80);
+        }
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    });
+  }
 
   function getWantedStorageKey() {
     return `hbsh_wanted:${location.pathname}`;
@@ -1465,16 +1586,20 @@
           ? `<span class="hbsh-pill hbsh-pill-verdict-${escapeHtml(metrics.evaluation.verdict)}">${metrics.evaluation.emoji} ${metrics.selectedCount}款</span>`
           : '';
       bar.innerHTML = `
-        <button class="hbsh-summary-toggle-pill" type="button" title="展開 Steam 總覽與划算度分析">
+        <button class="hbsh-summary-toggle-pill" type="button" title="點擊展開，或按住拖曳移動位置">
           ${createSteamSvg()}
           <span>Steam 划算分析 (${metrics.foundCount}/${metrics.totalEntries})</span>
           ${verdictPill}
         </button>
       `;
-      bar.querySelector('.hbsh-summary-toggle-pill')?.addEventListener('click', () => {
+      const pillBtn = bar.querySelector('.hbsh-summary-toggle-pill');
+      bindSummaryDrag(bar, pillBtn);
+      pillBtn?.addEventListener('click', () => {
+        if (summarySuppressClick) return;
         summaryCollapsed = false;
         updateSummaryBar();
       });
+      applySummaryPosition(bar);
       return;
     }
 
@@ -1509,8 +1634,9 @@
       `;
 
     bar.innerHTML = `
-      <div class="hbsh-summary-header">
+      <div class="hbsh-summary-header" title="按住拖曳移動面板，雙擊恢復預設右下角">
         <div class="hbsh-summary-title">
+          <span class="hbsh-drag-grip" aria-hidden="true">⋮⋮</span>
           ${createSteamSvg()}
           <span>Steam 划算度分析</span>
           <span class="hbsh-summary-progress">${metrics.loadedCount}/${metrics.totalEntries}</span>
@@ -1577,10 +1703,20 @@
       </div>
     `;
 
+    const headerEl = bar.querySelector('.hbsh-summary-header');
+    bindSummaryDrag(bar, headerEl);
+    headerEl?.addEventListener('dblclick', (e) => {
+      if (e.target instanceof Element && e.target.closest('.hbsh-icon-btn')) return;
+      saveSummaryPos(null);
+      applySummaryPosition(bar);
+    });
+
     bar.querySelector('[data-action="collapse"]')?.addEventListener('click', () => {
       summaryCollapsed = true;
       updateSummaryBar();
     });
+
+    applySummaryPosition(bar);
 
     bar.querySelector('[data-action="sync"]')?.addEventListener('click', async (e) => {
       const btn = e.currentTarget;
@@ -1942,6 +2078,14 @@
     isInitialized = true;
 
     loadWantedFromSession();
+    loadSummaryPos();
+
+    window.addEventListener('resize', () => {
+      const bar = document.getElementById(SUMMARY_ID);
+      if (bar && summaryPos) {
+        applySummaryPosition(bar);
+      }
+    });
 
     try {
       const res = await chrome.runtime.sendMessage({ type: 'GET_SETTINGS' });

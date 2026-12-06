@@ -539,6 +539,28 @@
   margin-bottom: 10px;
   padding-bottom: 8px;
   border-bottom: 1px solid rgba(199, 213, 224, 0.14);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.hbsh-dragging,
+.hbsh-dragging .hbsh-summary-header,
+.hbsh-dragging .hbsh-summary-toggle-pill {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
+.hbsh-drag-grip {
+  font-size: 12px;
+  line-height: 1;
+  color: #6b7b8c;
+  letter-spacing: -1px;
+  margin-right: 1px;
+}
+
+.hbsh-summary-header:hover .hbsh-drag-grip {
+  color: #9fb3c8;
 }
 
 .hbsh-summary-title {
