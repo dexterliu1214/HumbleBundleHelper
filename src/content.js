@@ -4,6 +4,8 @@
   const BADGE_CLASS = 'hbsh-badge';
   const HOST_CLASS = 'hbsh-card-host';
   const PADDED_CLASS = 'hbsh-card-padded';
+  const MSRP_CONVERTED_CLASS = 'hbsh-msrp-converted';
+  const MSRP_HIDDEN_CLASS = 'hbsh-msrp-orig-hidden';
   const OWNED_CARD_CLASS = 'hbsh-card-owned';
   const WANTED_CARD_CLASS = 'hbsh-card-wanted';
   const SUMMARY_ID = 'hbsh-summary-bar';
@@ -1388,8 +1390,55 @@
     updateSummaryBar();
   }
 
+  /**
+   * Convert a card's USD MSRP text (e.g. "MSRP $24.99") into the user's Steam currency (e.g. TWD)
+   * without mutating React's original text node.
+   */
+  function updateCardMsrpCurrency(cardEl) {
+    if (!cardEl) return;
+    const targetCurrency =
+      REGION_CURRENCY_MAP[(settings.countryCode || 'TW').toUpperCase()] || 'TWD';
+
+    const existingConverted = cardEl.querySelector(`.${MSRP_CONVERTED_CLASS}`);
+    if (existingConverted && existingConverted.dataset.hbshCurrency === targetCurrency) {
+      return;
+    }
+
+    // Clean up any previous conversion inside this card first
+    cardEl.querySelectorAll(`.${MSRP_CONVERTED_CLASS}`).forEach((el) => el.remove());
+    cardEl.querySelectorAll(`.${MSRP_HIDDEN_CLASS}`).forEach((el) => {
+      el.classList.remove(MSRP_HIDDEN_CLASS);
+    });
+
+    const spans = cardEl.querySelectorAll('span');
+    for (const sp of spans) {
+      if ((sp.textContent || '').trim().toUpperCase() !== 'MSRP') continue;
+      const priceEl = sp.nextElementSibling;
+      if (!priceEl) continue;
+
+      const parsed = parsePriceFromText(priceEl.textContent || '');
+      if (!parsed || parsed.currency === targetCurrency) continue;
+
+      const converted = convertAmount(parsed.amount, parsed.currency, targetCurrency);
+      if (converted === null) continue;
+
+      const formatted = formatMinorTotal(Math.round(converted * 100), targetCurrency);
+      const convertedSpan = document.createElement('span');
+      convertedSpan.className = `${priceEl.className} ${MSRP_CONVERTED_CLASS}`.trim();
+      convertedSpan.dataset.hbshCurrency = targetCurrency;
+      convertedSpan.textContent = formatted;
+      convertedSpan.title = `原標價 MSRP ${(priceEl.textContent || '').trim()} ${parsed.currency}（依匯率換算為 ${targetCurrency}）`;
+
+      priceEl.classList.add(MSRP_HIDDEN_CLASS);
+      priceEl.insertAdjacentElement('afterend', convertedSpan);
+    }
+  }
+
   function clearAllInjections() {
-    document.querySelectorAll(`.${BADGE_CLASS}`).forEach((el) => el.remove());
+    document.querySelectorAll(`.${BADGE_CLASS}, .${MSRP_CONVERTED_CLASS}`).forEach((el) => el.remove());
+    document.querySelectorAll(`.${MSRP_HIDDEN_CLASS}`).forEach((el) => {
+      el.classList.remove(MSRP_HIDDEN_CLASS);
+    });
     document.querySelectorAll(`.${HOST_CLASS}, .${PADDED_CLASS}`).forEach((el) => {
       el.classList.remove(HOST_CLASS, PADDED_CLASS);
     });
@@ -1426,6 +1475,7 @@
     }
 
     cardEl.dataset.hbshTitle = title;
+    updateCardMsrpCurrency(cardEl);
     const badgeEl = createBadgeElement(layout);
 
     if (insertPosition === 'afterend') {

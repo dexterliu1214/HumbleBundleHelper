@@ -14,8 +14,8 @@ import {
   validateAndMergeSelectorConfig,
 } from './shared.js';
 
-const GAME_CACHE_PREFIX = 'hbsh_game_v3:';
-const LEGACY_CACHE_PREFIXES = ['hbsh_game:', 'hbsh_game_v2:'];
+const GAME_CACHE_PREFIX = 'hbsh_game_v4:';
+const LEGACY_CACHE_PREFIXES = ['hbsh_game:', 'hbsh_game_v2:', 'hbsh_game_v3:'];
 const USERDATA_CACHE_KEY = 'hbsh_steam_userdata';
 const RATES_CACHE_KEY = 'hbsh_fx_rates';
 const SELECTORS_CACHE_KEY = 'hbsh_selectors_cache';
@@ -23,9 +23,9 @@ const SETTINGS_KEY = 'hbsh_settings';
 const USERDATA_TTL_MS = 15 * 60 * 1000; // 15 minutes
 const RATES_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const SELECTORS_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
-const NOT_FOUND_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
+const NOT_FOUND_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const MAX_CACHE_ENTRIES = 600;
-const MAX_CONCURRENCY = 4;
+const MAX_CONCURRENCY = 3;
 
 // Concurrency queue for Steam API requests
 let activeRequests = 0;
@@ -283,21 +283,45 @@ async function getSteamLibrary(forceRefresh = false) {
 
 async function searchSteamApp(rawTitle, countryCode) {
   const queries = buildSearchQueries(rawTitle);
-  for (const query of queries) {
+  let hadSuccessfulResponse = false;
+  let lastError = null;
+
+  for (let qi = 0; qi < queries.length; qi++) {
+    const query = queries[qi];
     const url =
       `https://store.steampowered.com/api/storesearch/` +
       `?term=${encodeURIComponent(query)}&l=english&cc=${encodeURIComponent(countryCode)}`;
     try {
-      const data = await fetchJsonWithRetry(url, { method: 'GET' }, 1);
-      const match = pickBestSteamMatch(rawTitle, data?.items || []);
+      // Omit Steam session cookies so the user's Chinese account language or store filters
+      // never override `l=english` or hide games during title lookup.
+      const data = await fetchJsonWithRetry(
+        url,
+        {
+          method: 'GET',
+          credentials: 'omit',
+          headers: {
+            'Accept-Language': 'en-US,en;q=0.9',
+          },
+        },
+        2
+      );
+      hadSuccessfulResponse = true;
+      const match = pickBestSteamMatch(rawTitle, data?.items || [], {
+        allowLocalizedTopMatch: qi <= 1,
+      });
       if (match) {
-        return match;
+        return { match, hadError: false };
       }
-    } catch {
-      // Try next query variant if available
+    } catch (err) {
+      lastError = err;
     }
   }
-  return null;
+
+  return {
+    match: null,
+    hadError: !hadSuccessfulResponse,
+    error: lastError?.message || null,
+  };
 }
 
 async function fetchStoreBrowseItem(appId, countryCode) {
@@ -315,7 +339,7 @@ async function fetchStoreBrowseItem(appId, countryCode) {
     `https://api.steampowered.com/IStoreBrowseService/GetItems/v1/` +
     `?input_json=${encodeURIComponent(JSON.stringify(payload))}`;
   try {
-    const data = await fetchJsonWithRetry(url, { method: 'GET' }, 1);
+    const data = await fetchJsonWithRetry(url, { method: 'GET', credentials: 'omit' }, 2);
     const item = data?.response?.store_items?.[0];
     if (item && item.success === 1) {
       return item;
@@ -331,7 +355,7 @@ async function fetchAppDetails(appId, countryCode) {
     `https://store.steampowered.com/api/appdetails` +
     `?appids=${encodeURIComponent(appId)}&cc=${encodeURIComponent(countryCode)}&l=tchinese`;
   try {
-    const data = await fetchJsonWithRetry(url, { method: 'GET' }, 1);
+    const data = await fetchJsonWithRetry(url, { method: 'GET', credentials: 'omit' }, 1);
     const entry = data?.[String(appId)];
     if (entry && entry.success && entry.data) {
       return entry.data;
@@ -345,7 +369,7 @@ async function fetchAppDetails(appId, countryCode) {
 async function fetchAppReviewHistogram(appId) {
   const url = `https://store.steampowered.com/appreviewhistogram/${encodeURIComponent(appId)}?l=english`;
   try {
-    const data = await fetchJsonWithRetry(url, { method: 'GET' }, 1);
+    const data = await fetchJsonWithRetry(url, { method: 'GET', credentials: 'omit' }, 1);
     if (data && data.success === 1) {
       return formatHistogramReviews(data);
     }
@@ -411,15 +435,30 @@ async function lookupGameMetadata({ title, knownAppId = null, forceRefresh = fal
   const task = enqueueTask(async () => {
     let appId = knownAppId ? Number(knownAppId) : null;
     let searchMatch = null;
+    let searchErrored = false;
+    let searchErrorMsg = null;
 
     if (!appId) {
-      searchMatch = await searchSteamApp(title, countryCode);
+      const searchRes = await searchSteamApp(title, countryCode);
+      searchMatch = searchRes.match;
+      searchErrored = searchRes.hadError;
+      searchErrorMsg = searchRes.error;
       if (searchMatch) {
         appId = Number(searchMatch.id);
       }
     }
 
     if (!appId) {
+      // Do NOT cache transient network / 429 failures as "not found"
+      if (searchErrored) {
+        return {
+          found: false,
+          error: searchErrorMsg || 'Steam 搜尋暫時受限，請稍後重試',
+          title,
+          countryCode,
+          searchUrl: `https://store.steampowered.com/search/?term=${encodeURIComponent(title)}`,
+        };
+      }
       const notFoundResult = {
         found: false,
         title,

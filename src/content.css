@@ -6,6 +6,14 @@
   flex-direction: column !important;
 }
 
+.hbsh-msrp-orig-hidden {
+  display: none !important;
+}
+
+.hbsh-msrp-converted {
+  white-space: nowrap;
+}
+
 .hbsh-card-host > button {
   flex: 1 1 auto !important;
   height: 100% !important;

@@ -210,10 +210,47 @@ function tokenSimilarity(normQuery, normCandidate) {
 }
 
 /**
+ * Extract alternative candidate names when a Steam title mixes CJK and English,
+ * e.g. "Palworld / 幻獸帕魯" -> ["palworld 幻獸帕魯", "palworld"]
+ * or "湮滅線 (Oblivion Override)" -> ["湮滅線 oblivion override", "oblivion override"].
+ */
+function extractCandidateNormVariants(rawName) {
+  const variants = [];
+  const add = (s) => {
+    const n = normalizeTitle(s);
+    if (n && !variants.includes(n)) variants.push(n);
+  };
+
+  add(rawName);
+
+  // Split bilingual slash titles like "Palworld / 幻獸帕魯"
+  if (rawName.includes('/')) {
+    for (const part of rawName.split('/')) {
+      add(part);
+    }
+  }
+
+  // Extract parenthetical English titles like "湮滅線 (Oblivion Override)"
+  const parenMatches = rawName.matchAll(/\(([^)]+)\)/g);
+  for (const m of parenMatches) {
+    add(m[1]);
+  }
+
+  // Extract ASCII-only portion if mixed with CJK
+  const hasCjk = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(rawName);
+  const latinOnly = rawName.replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (hasCjk && latinOnly.length >= 2) {
+    add(latinOnly);
+  }
+
+  return variants;
+}
+
+/**
  * Pick the best Steam storesearch item for a given Humble Bundle game title.
  * Returns the matched item (with matchScore) or null if confidence is too low.
  */
-export function pickBestSteamMatch(rawTitle, items) {
+export function pickBestSteamMatch(rawTitle, items, { allowLocalizedTopMatch = false } = {}) {
   if (!rawTitle || !Array.isArray(items) || items.length === 0) return null;
 
   const queries = buildSearchQueries(rawTitle);
@@ -230,30 +267,32 @@ export function pickBestSteamMatch(rawTitle, items) {
     const item = items[index];
     if (!item || !item.id || !item.name) continue;
 
-    const normName = normalizeTitle(item.name);
-    if (!normName) continue;
+    const candidateVariants = extractCandidateNormVariants(item.name);
+    if (candidateVariants.length === 0) continue;
 
-    // Evaluate against all query variants, slightly favoring the exact original query
+    // Evaluate against all query & candidate variants
     let textScore = 0;
     for (let qi = 0; qi < normQueries.length; qi++) {
       const nq = normQueries[qi];
       const variantPenalty = qi === 0 ? 1.0 : 0.96 - qi * 0.02;
 
-      if (normName === nq) {
-        textScore = Math.max(textScore, 1.0 * variantPenalty);
-        continue;
+      for (const normName of candidateVariants) {
+        if (normName === nq) {
+          textScore = Math.max(textScore, 1.0 * variantPenalty);
+          continue;
+        }
+
+        const dice = diceSimilarity(nq, normName);
+        const tok = tokenSimilarity(nq, normName);
+        let combined = dice * 0.5 + tok * 0.5;
+
+        // Prefix / containment bonus for edition mismatches
+        if (normName.startsWith(nq + ' ') || nq.startsWith(normName + ' ')) {
+          combined = Math.max(combined, 0.86);
+        }
+
+        textScore = Math.max(textScore, combined * variantPenalty);
       }
-
-      const dice = diceSimilarity(nq, normName);
-      const tok = tokenSimilarity(nq, normName);
-      let combined = dice * 0.5 + tok * 0.5;
-
-      // Prefix / containment bonus for edition mismatches
-      if (normName.startsWith(nq + ' ') || nq.startsWith(normName + ' ')) {
-        combined = Math.max(combined, 0.86);
-      }
-
-      textScore = Math.max(textScore, combined * variantPenalty);
     }
 
     let score = textScore;
@@ -273,7 +312,8 @@ export function pickBestSteamMatch(rawTitle, items) {
 
     // Number mismatch penalty (e.g. "Borderlands 2" vs "Borderlands 3")
     const qNums = primaryQuery.match(/\b\d+\b/g) || [];
-    const cNums = normName.match(/\b\d+\b/g) || [];
+    const primaryCand = candidateVariants[0];
+    const cNums = primaryCand.match(/\b\d+\b/g) || [];
     if (qNums.length > 0 && cNums.length > 0 && qNums[qNums.length - 1] !== cNums[cNums.length - 1]) {
       score -= 0.25;
     }
@@ -281,6 +321,27 @@ export function pickBestSteamMatch(rawTitle, items) {
     if (score > bestScore) {
       bestScore = score;
       bestItem = item;
+    }
+  }
+
+  // Fallback for localized CJK/non-Latin Steam store titles (e.g. "V Rising" -> "夜族崛起")
+  if ((!bestItem || bestScore < 0.58) && allowLocalizedTopMatch) {
+    const queryIsLatin = /[a-z]/i.test(primaryQuery);
+    if (queryIsLatin) {
+      const topLocalized = items.find((item) => {
+        if (!item || !item.id || !item.name || item.type !== 'app') return false;
+        if (!queryWantsExtra && SOUNDTRACK_OR_EXTRA_REGEX.test(item.name)) return false;
+        const hasNonLatin = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(item.name);
+        const latinChars = (item.name.match(/[a-z]/gi) || []).length;
+        return hasNonLatin && latinChars < 3;
+      });
+      if (topLocalized) {
+        return {
+          ...topLocalized,
+          matchScore: 0.72,
+          localizedFallback: true,
+        };
+      }
     }
   }
 

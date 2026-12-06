@@ -80,6 +80,28 @@ describe('pickBestSteamMatch', () => {
     assert.equal(match?.id, 397540);
   });
 
+  it('matches bilingual and localized CJK Steam titles accurately', () => {
+    const palworldMatch = pickBestSteamMatch('Palworld', [
+      { id: 1623730, type: 'app', name: 'Palworld / 幻獸帕魯' },
+    ]);
+    assert.equal(palworldMatch?.id, 1623730);
+
+    const oblivionMatch = pickBestSteamMatch('Oblivion Override', [
+      { id: 1952370, type: 'app', name: '湮滅線 (Oblivion Override)' },
+    ]);
+    assert.equal(oblivionMatch?.id, 1952370);
+
+    const vRisingLocalized = pickBestSteamMatch(
+      'V Rising',
+      [
+        { id: 1604030, type: 'app', name: '夜族崛起' },
+        { id: 1999270, type: 'app', name: 'V Rising Soundtrack' },
+      ],
+      { allowLocalizedTopMatch: true }
+    );
+    assert.equal(vRisingLocalized?.id, 1604030);
+  });
+
   it('returns null when results are unrelated', () => {
     const items = [
       { id: 730, type: 'app', name: 'Counter-Strike 2' },
