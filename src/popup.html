@@ -72,11 +72,16 @@
       </div>
 
       <details class="advanced-box">
-        <summary>手動匯入 / 編輯 Epic 清單（選用）</summary>
-        <p class="hint">
-          若 Epic 網頁驗證阻擋背景同步，可每行貼上一款英文遊戲名稱手動儲存（會與自動同步清單合併）。
+        <summary>查看 / 手動匯入 Epic 清單</summary>
+        <label class="field">
+          <span>快速檢查某款遊戲是否已在同步清單中</span>
+          <input id="epicSearchInput" type="text" placeholder="輸入關鍵字，例如 A Short Hike" />
+        </label>
+        <div id="epicSearchResult" class="hint"></div>
+        <p class="hint" style="margin-top: 4px;">
+          手動補充清單（每行一款英文遊戲名，會與自動同步合併）：
         </p>
-        <textarea id="epicManualInput" class="textarea" rows="4" placeholder="例如：&#10;Control&#10;Borderlands 3&#10;Hollow Knight"></textarea>
+        <textarea id="epicManualInput" class="textarea" rows="3" placeholder="例如：&#10;A Short Hike&#10;Control&#10;Borderlands 3"></textarea>
         <div class="btn-row">
           <button id="saveEpicManualBtn" class="btn btn-secondary" type="button">儲存手動清單</button>
           <button id="clearEpicBtn" class="btn btn-ghost" type="button">清除 Epic 資料</button>

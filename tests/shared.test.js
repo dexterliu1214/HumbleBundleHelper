@@ -406,11 +406,13 @@ describe('Epic Games ownership matching', () => {
     const index = buildEpicTitleIndex([
       'Control',
       'Borderlands 3: Standard Edition',
+      'A Short Hike Base Game',
       'Trailmakers',
     ]);
 
     assert.equal(matchEpicOwnership({ title: 'Control Ultimate Edition' }, index).ownedOnEpic, true);
     assert.equal(matchEpicOwnership({ title: 'Borderlands 3' }, index).ownedOnEpic, true);
+    assert.equal(matchEpicOwnership({ title: 'A Short Hike' }, index).ownedOnEpic, true);
     assert.equal(matchEpicOwnership({ title: 'Trailmakers' }, index).ownedOnEpic, true);
     // DLC expansion must NOT false-match base game "Trailmakers"
     assert.equal(

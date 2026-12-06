@@ -14,9 +14,12 @@ const saveApiBtn = document.getElementById('saveApiBtn');
 const epicStatusBadge = document.getElementById('epicStatusBadge');
 const epicStatusDetail = document.getElementById('epicStatusDetail');
 const syncEpicBtn = document.getElementById('syncEpicBtn');
+const epicSearchInput = document.getElementById('epicSearchInput');
+const epicSearchResult = document.getElementById('epicSearchResult');
 const epicManualInput = document.getElementById('epicManualInput');
 const saveEpicManualBtn = document.getElementById('saveEpicManualBtn');
 const clearEpicBtn = document.getElementById('clearEpicBtn');
+let currentEpicTitles = [];
 const cacheStatsEl = document.getElementById('cacheStats');
 const clearCacheBtn = document.getElementById('clearCacheBtn');
 const selectorsMetaEl = document.getElementById('selectorsMeta');
@@ -94,7 +97,27 @@ async function savePartialSettings(payload, refreshLibrary = false) {
   return res;
 }
 
+function updateEpicSearchPreview() {
+  if (!epicSearchResult) return;
+  const q = (epicSearchInput?.value || '').trim().toLowerCase();
+  if (!q) {
+    epicSearchResult.textContent =
+      currentEpicTitles.length > 0 ? `目前清單共 ${currentEpicTitles.length} 款，輸入關鍵字可查詢。` : '';
+    return;
+  }
+  const matches = currentEpicTitles.filter((t) => t.toLowerCase().includes(q));
+  if (matches.length === 0) {
+    epicSearchResult.textContent = `在 ${currentEpicTitles.length} 款 Epic 遊戲中找不到包含「${q}」的項目。`;
+  } else {
+    const preview = matches.slice(0, 6).join('、');
+    epicSearchResult.textContent = `找到 ${matches.length} 筆：${preview}${matches.length > 6 ? ' ...' : ''}`;
+  }
+}
+
 function renderEpicStatus(epicLibrary) {
+  currentEpicTitles = Array.isArray(epicLibrary?.titles) ? epicLibrary.titles : [];
+  updateEpicSearchPreview();
+
   if (!epicStatusBadge || !epicStatusDetail) return;
   if (!epicLibrary || (!epicLibrary.connected && !epicLibrary.error)) {
     epicStatusBadge.textContent = '未同步';
@@ -112,13 +135,14 @@ function renderEpicStatus(epicLibrary) {
       manual: '手動匯入',
       both: '自動同步 + 手動匯入',
     };
+    const pagesInfo = epicLibrary.pagesFetched ? `（掃描 ${epicLibrary.pagesFetched} 頁）` : '';
     const timeStr = epicLibrary.fetchedAt
       ? new Date(epicLibrary.fetchedAt).toLocaleTimeString('zh-TW', {
           hour: '2-digit',
           minute: '2-digit',
         })
       : '';
-    epicStatusDetail.textContent = `來源：${srcMap[epicLibrary.source] || 'Epic'} • 共 ${epicLibrary.count.toLocaleString()} 款遊戲${timeStr ? `（${timeStr} 更新）` : ''}`;
+    epicStatusDetail.textContent = `來源：${srcMap[epicLibrary.source] || 'Epic'} • 共 ${epicLibrary.count.toLocaleString()} 款${pagesInfo}${timeStr ? ` • ${timeStr}` : ''}`;
   } else if (epicLibrary.error) {
     epicStatusBadge.textContent = epicLibrary.count > 0 ? `已載入 ${epicLibrary.count}` : '需登入 Epic';
     epicStatusBadge.className = 'status-badge status-warn';
@@ -224,6 +248,10 @@ saveApiBtn.addEventListener('click', async () => {
     saveApiBtn.disabled = false;
     saveApiBtn.textContent = '儲存並同步';
   }
+});
+
+epicSearchInput?.addEventListener('input', () => {
+  updateEpicSearchPreview();
 });
 
 syncEpicBtn?.addEventListener('click', async () => {

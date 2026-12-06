@@ -31,7 +31,8 @@ const SELECTORS_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const NOT_FOUND_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const MAX_CACHE_ENTRIES = 600;
 const MAX_CONCURRENCY = 3;
-const EPIC_MAX_PAGES = 60;
+const EPIC_MAX_PAGES = 250;
+const EPIC_PAGE_SIZE = 10;
 
 // Concurrency queue for Steam API requests
 let activeRequests = 0;
@@ -624,39 +625,64 @@ function getEpicIndexForLibrary(epicLibrary) {
   return cachedEpicIndex;
 }
 
-async function fetchEpicOrderHistoryPage(baseUrl, nextPageToken = '') {
+async function fetchEpicOrderHistoryPage(baseUrl, { nextPageToken = '', pageIndex = null } = {}, retries = 3) {
   const qs = new URLSearchParams({
-    count: '20',
+    count: String(EPIC_PAGE_SIZE),
     sortDir: 'DESC',
     sortBy: 'DATE',
     locale: 'en-US',
   });
   if (nextPageToken) {
     qs.set('nextPageToken', nextPageToken);
+  } else if (typeof pageIndex === 'number' && pageIndex > 0) {
+    qs.set('page', String(pageIndex));
   }
   const url = `${baseUrl}?${qs.toString()}`;
-  const res = await fetch(url, {
-    method: 'GET',
-    credentials: 'include',
-    headers: {
-      Accept: 'application/json, text/plain, */*',
-      'X-Requested-With': 'XMLHttpRequest',
-    },
-  });
 
-  if (res.status === 401 || res.status === 403) {
-    throw new Error(`HTTP_${res.status}`);
-  }
-  if (!res.ok) {
-    throw new Error(`HTTP_${res.status}`);
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const res = await fetch(url, {
+        method: 'GET',
+        credentials: 'include',
+        headers: {
+          Accept: 'application/json, text/plain, */*',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+      });
+
+      if (res.status === 429 || res.status >= 500) {
+        if (attempt < retries) {
+          await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+          continue;
+        }
+      }
+
+      if (res.status === 401 || res.status === 403) {
+        throw new Error(`HTTP_${res.status}`);
+      }
+      if (!res.ok) {
+        throw new Error(`HTTP_${res.status}`);
+      }
+
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (!contentType.includes('json')) {
+        throw new Error('NOT_LOGGED_IN');
+      }
+
+      return await res.json();
+    } catch (err) {
+      if (err?.message === 'HTTP_401' || err?.message === 'HTTP_403' || err?.message === 'NOT_LOGGED_IN') {
+        throw err;
+      }
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+        continue;
+      }
+      throw err;
+    }
   }
 
-  const contentType = (res.headers.get('content-type') || '').toLowerCase();
-  if (!contentType.includes('json')) {
-    throw new Error('NOT_LOGGED_IN');
-  }
-
-  return res.json();
+  throw new Error('EPIC_FETCH_FAILED');
 }
 
 async function syncEpicLibraryFresh() {
@@ -665,8 +691,8 @@ async function syncEpicLibraryFresh() {
   inFlightEpicSync = (async () => {
     const existing = await getEpicLibrary();
     const endpoints = [
-      'https://www.epicgames.com/account/v2/payment/ajaxGetOrderHistory',
       'https://accounts.epicgames.com/account/v2/payment/ajaxGetOrderHistory',
+      'https://www.epicgames.com/account/v2/payment/ajaxGetOrderHistory',
     ];
 
     let activeBase = null;
@@ -675,7 +701,7 @@ async function syncEpicLibraryFresh() {
 
     for (const base of endpoints) {
       try {
-        const data = await fetchEpicOrderHistoryPage(base, '');
+        const data = await fetchEpicOrderHistoryPage(base, {}, 1);
         if (data && Array.isArray(data.orders)) {
           activeBase = base;
           firstPageData = data;
@@ -707,27 +733,60 @@ async function syncEpicLibraryFresh() {
     }
 
     const collected = [];
+    const seenOrderIds = new Set();
+    const seenTokens = new Set();
     let pageData = firstPageData;
     let pageCount = 0;
-    const seenTokens = new Set();
+    let totalOrders = 0;
+    let truncated = false;
+    let usingPageOffset = false;
 
     while (pageData && pageCount < EPIC_MAX_PAGES) {
       pageCount++;
       const parsed = parseEpicOrdersResponse(pageData);
+
+      // Guard against repeating identical pages when using page= offset fallback
+      let newOrdersInPage = 0;
+      for (const oid of parsed.orderIds) {
+        if (!seenOrderIds.has(oid)) {
+          seenOrderIds.add(oid);
+          newOrdersInPage++;
+        }
+      }
+      if (pageCount > 1 && parsed.orderIds.length > 0 && newOrdersInPage === 0) {
+        break;
+      }
+
+      totalOrders += parsed.orderCount;
       collected.push(...parsed.titles);
 
       const nextToken = parsed.nextPageToken;
-      if (!nextToken || seenTokens.has(nextToken) || parsed.orderCount === 0) {
+      if (nextToken && !seenTokens.has(nextToken)) {
+        seenTokens.add(nextToken);
+        await new Promise((r) => setTimeout(r, 150));
+        try {
+          pageData = await fetchEpicOrderHistoryPage(activeBase, { nextPageToken: nextToken }, 3);
+        } catch {
+          truncated = true;
+          break;
+        }
+      } else if (!nextToken && parsed.orderCount >= EPIC_PAGE_SIZE) {
+        // Fallback: probe legacy numeric page= pagination in case nextPageToken is omitted
+        usingPageOffset = true;
+        await new Promise((r) => setTimeout(r, 150));
+        try {
+          pageData = await fetchEpicOrderHistoryPage(activeBase, { pageIndex: pageCount }, 2);
+        } catch {
+          truncated = true;
+          break;
+        }
+      } else {
         break;
       }
-      seenTokens.add(nextToken);
+    }
 
-      await new Promise((r) => setTimeout(r, 110));
-      try {
-        pageData = await fetchEpicOrderHistoryPage(activeBase, nextToken);
-      } catch {
-        break;
-      }
+    if (pageCount >= EPIC_MAX_PAGES && !usingPageOffset) {
+      truncated = true;
     }
 
     const autoTitles = mergeUniqueTitles(collected);
@@ -741,8 +800,13 @@ async function syncEpicLibraryFresh() {
       manualTitles,
       titles: allTitles,
       count: allTitles.length,
+      pagesFetched: pageCount,
+      totalOrders,
+      truncated,
       fetchedAt: Date.now(),
-      error: null,
+      error: truncated
+        ? `同步到第 ${pageCount} 頁時遇到 Epic 限流中斷（已取得 ${allTitles.length} 款），可稍後再按一次同步補齊。`
+        : null,
     };
 
     await chrome.storage.local.set({ [EPIC_LIBRARY_CACHE_KEY]: updated });

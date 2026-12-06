@@ -41,7 +41,7 @@ const NON_GAME_PATTERNS = [
 ];
 
 const EDITION_SUFFIX_REGEX =
-  /(?:\s*[-:–—]\s*|\s+)(?:(?:the\s+)?(?:complete|definitive|deluxe|super\s+deluxe|ultimate|gold|platinum|goty|game\s+of\s+the\s+year|collector'?s|standard|special|enhanced|anniversary|royal|legendary|imperial|digital\s+deluxe|premium|director'?s\s+cut|expanded|remastered|steam)\s*(?:edition|pack|collection|bundle|key|version)?)$/i;
+  /(?:\s*[-:–—]\s*|\s+)(?:(?:the\s+)?(?:complete|definitive|deluxe|super\s+deluxe|ultimate|gold|platinum|goty|game\s+of\s+the\s+year|collector'?s|standard|special|enhanced|anniversary|royal|legendary|imperial|digital\s+deluxe|digital|premium|director'?s\s+cut|expanded|remastered|steam|base\s+game|free)\s*(?:edition|pack|collection|bundle|key|version)?)$/i;
 
 const PLATFORM_TAG_REGEX =
   /\s*[\[(]\s*(?:steam|pc|mac|linux|windows|epic|gog|origin|uplay|ubisoft|drm[- ]?free|global|row|key|steam\s+key)\s*[\])]\s*/gi;
@@ -1035,22 +1035,36 @@ export function extractEpicTitleKeys(rawTitle) {
  */
 export function parseEpicOrdersResponse(data) {
   if (!data || typeof data !== 'object') {
-    return { titles: [], nextPageToken: null, lastCreateDate: null, orderCount: 0 };
+    return { titles: [], orderIds: [], nextPageToken: null, lastCreateDate: null, orderCount: 0 };
   }
 
   const orders = Array.isArray(data.orders) ? data.orders : [];
   const titles = [];
+  const orderIds = [];
 
   for (const order of orders) {
     if (!order || typeof order !== 'object') continue;
+    if (order.orderId || order.id) {
+      orderIds.push(String(order.orderId || order.id));
+    }
     const status = String(order.orderStatus || order.status || '').toUpperCase();
     if (status === 'REFUNDED' || status === 'CANCELED' || status === 'CANCELLED' || status === 'FAILED') {
       continue;
     }
 
-    const items = Array.isArray(order.items) ? order.items : [];
+    const items = Array.isArray(order.items)
+      ? order.items
+      : Array.isArray(order.lineItems)
+        ? order.lineItems
+        : [];
     for (const item of items) {
-      const desc = (item?.description || item?.offerName || item?.title || '').trim();
+      const desc = (
+        item?.description ||
+        item?.offerName ||
+        item?.title ||
+        item?.name ||
+        ''
+      ).trim();
       if (!desc || desc.length < 2) continue;
       if (isNonGameItem(desc)) continue;
       titles.push(desc);
@@ -1060,7 +1074,8 @@ export function parseEpicOrdersResponse(data) {
   const lastOrder = orders.length > 0 ? orders[orders.length - 1] : null;
   return {
     titles,
-    nextPageToken: data.nextPageToken || null,
+    orderIds,
+    nextPageToken: data.nextPageToken || data.nextCursor || null,
     lastCreateDate: lastOrder?.createdAtMillis || lastOrder?.createDate || null,
     orderCount: orders.length,
   };
