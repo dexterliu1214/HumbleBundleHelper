@@ -1,0 +1,820 @@
+/**
+ * Shared pure utilities for Humble Bundle Steam Helper.
+ * Used by background service worker and unit tests.
+ */
+
+export const DEFAULT_SETTINGS = {
+  enabled: true,
+  countryCode: 'TW',
+  dimOwned: true,
+  showSummaryBar: true,
+  steamApiKey: '',
+  steamId64: '',
+  cacheTtlHours: 6,
+};
+
+export const SUPPORTED_REGIONS = [
+  { code: 'TW', label: '台灣 (TWD / NT$)', currency: 'TWD', symbol: 'NT$' },
+  { code: 'US', label: '美國 (USD / $)', currency: 'USD', symbol: '$' },
+  { code: 'HK', label: '香港 (HKD / HK$)', currency: 'HKD', symbol: 'HK$' },
+  { code: 'JP', label: '日本 (JPY / ¥)', currency: 'JPY', symbol: '¥' },
+  { code: 'CN', label: '中國 (CNY / ¥)', currency: 'CNY', symbol: '¥' },
+  { code: 'GB', label: '英國 (GBP / £)', currency: 'GBP', symbol: '£' },
+  { code: 'DE', label: '歐盟 (EUR / €)', currency: 'EUR', symbol: '€' },
+  { code: 'CA', label: '加拿大 (CAD / CDN$)', currency: 'CAD', symbol: 'CDN$' },
+  { code: 'AU', label: '澳洲 (AUD / A$)', currency: 'AUD', symbol: 'A$' },
+];
+
+const ZERO_DECIMAL_CURRENCIES = new Set(['JPY', 'KRW', 'VND']);
+
+const NON_GAME_PATTERNS = [
+  /\b\d+%\s*off\b/i,
+  /\bcoupon\b/i,
+  /\bvoucher\b/i,
+  /\bdiscount\b/i,
+  /\bhumble\s+choice\b/i,
+  /\bmonth(?:s)?\s+of\b/i,
+  /\bsubscription\b/i,
+  /\bcredit(?:s)?\b/i,
+  /\bstore\s+credit\b/i,
+  /\bcharity\b/i,
+];
+
+const EDITION_SUFFIX_REGEX =
+  /(?:\s*[-:–—]\s*|\s+)(?:(?:the\s+)?(?:complete|definitive|deluxe|super\s+deluxe|ultimate|gold|platinum|goty|game\s+of\s+the\s+year|collector'?s|standard|special|enhanced|anniversary|royal|legendary|imperial|digital\s+deluxe|premium|director'?s\s+cut|expanded|remastered|steam)\s*(?:edition|pack|collection|bundle|key|version)?)$/i;
+
+const PLATFORM_TAG_REGEX =
+  /\s*[\[(]\s*(?:steam|pc|mac|linux|windows|epic|gog|origin|uplay|ubisoft|drm[- ]?free|global|row|key|steam\s+key)\s*[\])]\s*/gi;
+
+const SOUNDTRACK_OR_EXTRA_REGEX =
+  /\b(soundtrack|ost|art\s*book|artbook|demo|playtest|dedicated\s+server|sdk|beta|trial|wallpaper|comic|bonus\s+content|season\s+pass|upgrade|skin\s+pack)\b/i;
+
+const REVIEW_DESC_ZH_MAP = {
+  'Overwhelmingly Positive': '壓倒性好評',
+  'Very Positive': '極度好評',
+  'Positive': '好評',
+  'Mostly Positive': '大多好評',
+  'Mixed': '褒貶不一',
+  'Mostly Negative': '大多負評',
+  'Negative': '負評',
+  'Very Negative': '極度負評',
+  'Overwhelmingly Negative': '壓倒性負評',
+};
+
+/**
+ * Determine whether a Humble item title is clearly a coupon / non-game perk.
+ */
+export function isNonGameItem(title) {
+  if (!title || typeof title !== 'string') return true;
+  const trimmed = title.trim();
+  if (trimmed.length < 2) return true;
+  return NON_GAME_PATTERNS.some((pattern) => pattern.test(trimmed));
+}
+
+/**
+ * Clean display noise while preserving readable search query text.
+ */
+export function cleanSearchTitle(title) {
+  if (!title || typeof title !== 'string') return '';
+  return title
+    .replace(/[™®©]/g, '')
+    .replace(PLATFORM_TAG_REGEX, ' ')
+    .replace(/\s*[-–—]\s*steam\s+key$/i, '')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Normalize a game title for fuzzy comparison.
+ */
+export function normalizeTitle(title) {
+  if (!title || typeof title !== 'string') return '';
+  return cleanSearchTitle(title)
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9\u4e00-\u9fff]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Build prioritized search queries for a Humble Bundle game title.
+ */
+export function buildSearchQueries(rawTitle) {
+  const queries = [];
+  const add = (q) => {
+    const cleaned = q.replace(/\s+/g, ' ').trim();
+    if (cleaned.length >= 2 && !queries.some((x) => x.toLowerCase() === cleaned.toLowerCase())) {
+      queries.push(cleaned);
+    }
+  };
+
+  const base = cleanSearchTitle(rawTitle);
+  add(base);
+
+  // Strip separator punctuation (ASCII hyphen vs en-dash/colon mismatch on Steam storesearch)
+  const punctuationSimplified = base
+    .replace(/\s*[:–—/|]\s*/g, ' ')
+    .replace(/\s+-\s+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  add(punctuationSimplified);
+
+  // Strip parentheticals like "(2020)" or "(Base Game)"
+  const withoutParens = base.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+  add(withoutParens);
+
+  // Strip edition suffixes repeatedly (e.g. "Game: Super Deluxe Edition")
+  let strippedEdition = withoutParens;
+  for (let i = 0; i < 2; i++) {
+    const next = strippedEdition.replace(EDITION_SUFFIX_REGEX, '').trim();
+    if (next === strippedEdition) break;
+    strippedEdition = next;
+  }
+  add(strippedEdition);
+
+  // Strip trailing "+ DLC" or "with ..."
+  const withoutPlus = strippedEdition.replace(/\s*(?:\+|with\s+all|incl\.?|including)\b.*$/i, '').trim();
+  add(withoutPlus);
+
+  // Fully punctuation-free fallback (keeps alphanumeric & CJK words)
+  const alnumOnly = withoutPlus.replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  add(alnumOnly);
+
+  // Prefix before subtitle separator ("Game - Subtitle" or "Game: Subtitle") as candidate fetcher
+  const subtitleSplit = withoutPlus.split(/\s*(?:[:–—]|\s+-\s+)\s*/);
+  if (subtitleSplit.length > 1 && subtitleSplit[0].trim().length >= 4) {
+    add(subtitleSplit[0].trim());
+  }
+
+  return queries;
+}
+
+/**
+ * Extract Steam AppID from any Steam store/community URL if present.
+ */
+export function extractSteamAppIdFromUrl(url) {
+  if (!url || typeof url !== 'string') return null;
+  const match = url.match(/steampowered\.com\/app\/(\d+)/i) || url.match(/steamcommunity\.com\/app\/(\d+)/i);
+  return match ? Number(match[1]) : null;
+}
+
+/**
+ * Character bigram Dice similarity in [0, 1].
+ */
+export function diceSimilarity(a, b) {
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  if (a.length < 2 || b.length < 2) {
+    return a === b ? 1 : 0;
+  }
+
+  const bigramsA = new Map();
+  for (let i = 0; i < a.length - 1; i++) {
+    const gram = a.slice(i, i + 2);
+    bigramsA.set(gram, (bigramsA.get(gram) || 0) + 1);
+  }
+
+  let intersection = 0;
+  for (let i = 0; i < b.length - 1; i++) {
+    const gram = b.slice(i, i + 2);
+    const count = bigramsA.get(gram) || 0;
+    if (count > 0) {
+      bigramsA.set(gram, count - 1);
+      intersection++;
+    }
+  }
+
+  return (2 * intersection) / (a.length - 1 + (b.length - 1));
+}
+
+/**
+ * Token Jaccard + coverage similarity in [0, 1].
+ */
+function tokenSimilarity(normQuery, normCandidate) {
+  const qTokens = new Set(normQuery.split(' ').filter(Boolean));
+  const cTokens = new Set(normCandidate.split(' ').filter(Boolean));
+  if (qTokens.size === 0 || cTokens.size === 0) return 0;
+
+  let overlap = 0;
+  for (const t of qTokens) {
+    if (cTokens.has(t)) overlap++;
+  }
+  const jaccard = overlap / (qTokens.size + cTokens.size - overlap);
+  const queryCoverage = overlap / qTokens.size;
+  return jaccard * 0.65 + queryCoverage * 0.35;
+}
+
+/**
+ * Pick the best Steam storesearch item for a given Humble Bundle game title.
+ * Returns the matched item (with matchScore) or null if confidence is too low.
+ */
+export function pickBestSteamMatch(rawTitle, items) {
+  if (!rawTitle || !Array.isArray(items) || items.length === 0) return null;
+
+  const queries = buildSearchQueries(rawTitle);
+  const normQueries = queries.map(normalizeTitle).filter(Boolean);
+  if (normQueries.length === 0) return null;
+
+  const queryWantsExtra = SOUNDTRACK_OR_EXTRA_REGEX.test(rawTitle);
+  const primaryQuery = normQueries[0];
+
+  let bestItem = null;
+  let bestScore = -1;
+
+  for (let index = 0; index < items.length; index++) {
+    const item = items[index];
+    if (!item || !item.id || !item.name) continue;
+
+    const normName = normalizeTitle(item.name);
+    if (!normName) continue;
+
+    // Evaluate against all query variants, slightly favoring the exact original query
+    let textScore = 0;
+    for (let qi = 0; qi < normQueries.length; qi++) {
+      const nq = normQueries[qi];
+      const variantPenalty = qi === 0 ? 1.0 : 0.96 - qi * 0.02;
+
+      if (normName === nq) {
+        textScore = Math.max(textScore, 1.0 * variantPenalty);
+        continue;
+      }
+
+      const dice = diceSimilarity(nq, normName);
+      const tok = tokenSimilarity(nq, normName);
+      let combined = dice * 0.5 + tok * 0.5;
+
+      // Prefix / containment bonus for edition mismatches
+      if (normName.startsWith(nq + ' ') || nq.startsWith(normName + ' ')) {
+        combined = Math.max(combined, 0.86);
+      }
+
+      textScore = Math.max(textScore, combined * variantPenalty);
+    }
+
+    let score = textScore;
+
+    // Prefer actual apps over packages/bundles unless exact match
+    if (item.type === 'app') {
+      score += 0.04;
+    }
+
+    // Small boost for Steam's own top search ranking
+    score += Math.max(0, (5 - index) * 0.008);
+
+    // Heavily penalize soundtracks/demos/artbooks/DLC upgrades unless requested
+    if (!queryWantsExtra && SOUNDTRACK_OR_EXTRA_REGEX.test(item.name)) {
+      score -= 0.45;
+    }
+
+    // Number mismatch penalty (e.g. "Borderlands 2" vs "Borderlands 3")
+    const qNums = primaryQuery.match(/\b\d+\b/g) || [];
+    const cNums = normName.match(/\b\d+\b/g) || [];
+    if (qNums.length > 0 && cNums.length > 0 && qNums[qNums.length - 1] !== cNums[cNums.length - 1]) {
+      score -= 0.25;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestItem = item;
+    }
+  }
+
+  // Minimum confidence threshold to avoid obviously wrong matches
+  if (!bestItem || bestScore < 0.58) {
+    return null;
+  }
+
+  return {
+    ...bestItem,
+    matchScore: Number(bestScore.toFixed(3)),
+  };
+}
+
+/**
+ * Format minor currency units (cents) as a readable currency string.
+ */
+export function formatMinorCurrency(amountMinor, currencyCode = 'TWD') {
+  if (typeof amountMinor !== 'number' || Number.isNaN(amountMinor)) return '';
+  const code = (currencyCode || 'TWD').toUpperCase();
+  const region = SUPPORTED_REGIONS.find((r) => r.currency === code);
+  const symbol = region ? region.symbol : `${code} `;
+  const value = amountMinor / 100;
+
+  if (ZERO_DECIMAL_CURRENCIES.has(code) || (code === 'TWD' && Math.abs(value - Math.round(value)) < 0.001)) {
+    return `${symbol} ${Math.round(value).toLocaleString('en-US')}`;
+  }
+  return `${symbol} ${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/**
+ * Clean up trailing ".00" on TWD / JPY formatted prices from Steam StoreBrowse
+ * (e.g. "NT$ 408.00" -> "NT$ 408") while keeping decimals for USD/EUR/etc.
+ */
+function cleanFormattedPrice(formatted, currencyCode) {
+  if (!formatted || typeof formatted !== 'string') return '';
+  const code = (currencyCode || '').toUpperCase();
+  if (code === 'TWD' || ZERO_DECIMAL_CURRENCIES.has(code)) {
+    return formatted.replace(/\.00\b/, '');
+  }
+  return formatted;
+}
+
+/**
+ * Normalize Steam price information from IStoreBrowseService, appdetails, and/or storesearch.
+ */
+export function formatSteamPrice({
+  storeItem = null,
+  appDetails = null,
+  searchPrice = null,
+  countryCode = 'TW',
+} = {}) {
+  const region = SUPPORTED_REGIONS.find((r) => r.code === countryCode) || SUPPORTED_REGIONS[0];
+
+  if (storeItem?.is_free || appDetails?.is_free) {
+    return {
+      isFree: true,
+      available: true,
+      currency: region.currency,
+      initialMinor: 0,
+      finalMinor: 0,
+      discountPercent: 0,
+      initialFormatted: '',
+      finalFormatted: '免費遊玩',
+    };
+  }
+
+  const purchase = storeItem?.best_purchase_option;
+  if (purchase && purchase.final_price_in_cents !== undefined && purchase.final_price_in_cents !== null) {
+    const finalMinor = Number(purchase.final_price_in_cents);
+    if (!Number.isNaN(finalMinor)) {
+      const initialMinor =
+        purchase.original_price_in_cents !== undefined && purchase.original_price_in_cents !== null
+          ? Number(purchase.original_price_in_cents)
+          : finalMinor;
+      const discountPercent =
+        typeof purchase.discount_pct === 'number'
+          ? purchase.discount_pct
+          : initialMinor > finalMinor && initialMinor > 0
+            ? Math.round(((initialMinor - finalMinor) / initialMinor) * 100)
+            : 0;
+      const currency = region.currency;
+      const finalFormatted =
+        finalMinor === 0
+          ? '免費遊玩'
+          : cleanFormattedPrice(purchase.formatted_final_price, currency) ||
+            formatMinorCurrency(finalMinor, currency);
+      const initialFormatted =
+        discountPercent > 0
+          ? cleanFormattedPrice(purchase.formatted_original_price, currency) ||
+            formatMinorCurrency(initialMinor, currency)
+          : '';
+
+      return {
+        isFree: finalMinor === 0,
+        available: true,
+        currency,
+        initialMinor,
+        finalMinor,
+        discountPercent,
+        initialFormatted,
+        finalFormatted,
+      };
+    }
+  }
+
+  const overview = appDetails?.price_overview;
+  if (overview && typeof overview.final === 'number') {
+    const currency = overview.currency || region.currency;
+    const discountPercent = Number(overview.discount_percent || 0);
+    const finalFormatted = overview.final_formatted || formatMinorCurrency(overview.final, currency);
+    const initialFormatted =
+      discountPercent > 0
+        ? overview.initial_formatted || formatMinorCurrency(overview.initial, currency)
+        : '';
+
+    return {
+      isFree: overview.final === 0,
+      available: true,
+      currency,
+      initialMinor: overview.initial ?? overview.final,
+      finalMinor: overview.final,
+      discountPercent,
+      initialFormatted,
+      finalFormatted: overview.final === 0 ? '免費遊玩' : finalFormatted,
+    };
+  }
+
+  if (searchPrice && typeof searchPrice.final === 'number') {
+    const currency = searchPrice.currency || region.currency;
+    const initial = typeof searchPrice.initial === 'number' ? searchPrice.initial : searchPrice.final;
+    const final = searchPrice.final;
+    const discountPercent =
+      typeof searchPrice.discount_percent === 'number'
+        ? searchPrice.discount_percent
+        : initial > final && initial > 0
+          ? Math.round(((initial - final) / initial) * 100)
+          : 0;
+
+    return {
+      isFree: final === 0,
+      available: true,
+      currency,
+      initialMinor: initial,
+      finalMinor: final,
+      discountPercent,
+      initialFormatted:
+        discountPercent > 0
+          ? searchPrice.initial_formatted || formatMinorCurrency(initial, currency)
+          : '',
+      finalFormatted:
+        final === 0 ? '免費遊玩' : searchPrice.final_formatted || formatMinorCurrency(final, currency),
+    };
+  }
+
+  return {
+    isFree: false,
+    available: false,
+    currency: region.currency,
+    initialMinor: null,
+    finalMinor: null,
+    discountPercent: 0,
+    initialFormatted: '',
+    finalFormatted: '無定價',
+  };
+}
+
+/**
+ * Format compact review count (e.g. 12450 -> "12.5K").
+ */
+export function formatCompactCount(count) {
+  if (typeof count !== 'number' || count <= 0) return '0';
+  if (count >= 1_000_000) {
+    const val = Math.round((count / 100_000)) / 10;
+    return `${val.toFixed(1).replace(/\.0$/, '')}M`;
+  }
+  if (count >= 10_000) return `${Math.round(count / 1_000)}K`;
+  if (count >= 1_000) {
+    const val = Math.round((count / 100)) / 10;
+    return `${val.toFixed(1).replace(/\.0$/, '')}K`;
+  }
+  return String(count);
+}
+
+/**
+ * Normalize Steam appreviews query_summary into UI-friendly review stats.
+ */
+export function formatReviewSummary(querySummary) {
+  if (!querySummary || typeof querySummary !== 'object') {
+    return {
+      available: false,
+      percent: null,
+      totalReviews: 0,
+      totalPositive: 0,
+      totalNegative: 0,
+      labelZh: '暫無評價',
+      labelEn: 'No user reviews',
+      compactCount: '0',
+      tier: 'none',
+    };
+  }
+
+  const totalPositive = Number(querySummary.total_positive || 0);
+  const totalNegative = Number(querySummary.total_negative || 0);
+  const totalReviews = Number(querySummary.total_reviews || totalPositive + totalNegative);
+  const descEn = querySummary.review_score_desc || '';
+
+  if (totalReviews <= 0) {
+    return {
+      available: false,
+      percent: null,
+      totalReviews: 0,
+      totalPositive: 0,
+      totalNegative: 0,
+      labelZh: '暫無評價',
+      labelEn: descEn || 'No user reviews',
+      compactCount: '0',
+      tier: 'none',
+    };
+  }
+
+  const percent = Math.round((totalPositive / totalReviews) * 100);
+  let labelZh = REVIEW_DESC_ZH_MAP[descEn];
+  if (!labelZh) {
+    if (totalReviews < 10) {
+      labelZh = `${totalReviews} 篇評論`;
+    } else if (percent >= 80) {
+      labelZh = '極度好評';
+    } else if (percent >= 70) {
+      labelZh = '大多好評';
+    } else if (percent >= 40) {
+      labelZh = '褒貶不一';
+    } else {
+      labelZh = '大多負評';
+    }
+  }
+
+  let tier = 'none';
+  if (totalReviews < 10) {
+    tier = percent >= 70 ? 'positive' : percent >= 40 ? 'mixed' : 'negative';
+  } else if (percent >= 85) {
+    tier = 'overwhelming';
+  } else if (percent >= 70) {
+    tier = 'positive';
+  } else if (percent >= 40) {
+    tier = 'mixed';
+  } else {
+    tier = 'negative';
+  }
+
+  return {
+    available: true,
+    percent,
+    totalReviews,
+    totalPositive,
+    totalNegative,
+    labelZh,
+    labelEn: descEn,
+    compactCount: formatCompactCount(totalReviews),
+    tier,
+  };
+}
+
+/**
+ * Normalize Steam IStoreBrowseService reviews object into UI-friendly review stats.
+ */
+export function formatStoreBrowseReviews(reviewsObj) {
+  const summary = reviewsObj?.summary_filtered || reviewsObj?.summary_unfiltered || null;
+  if (!summary || typeof summary !== 'object') {
+    return formatReviewSummary(null);
+  }
+
+  const totalReviews = Number(summary.review_count || 0);
+  if (totalReviews <= 0) {
+    return formatReviewSummary(null);
+  }
+
+  const percent =
+    typeof summary.percent_positive === 'number' ? Math.round(summary.percent_positive) : null;
+  if (percent === null || Number.isNaN(percent)) {
+    return formatReviewSummary(null);
+  }
+
+  const totalPositive = Math.round((totalReviews * percent) / 100);
+  const totalNegative = Math.max(0, totalReviews - totalPositive);
+  const rawLabel = (summary.review_score_label || '').trim();
+  const labelZh =
+    REVIEW_DESC_ZH_MAP[rawLabel] ||
+    (rawLabel && /[\u4e00-\u9fff]/.test(rawLabel) ? rawLabel : null) ||
+    (totalReviews < 10
+      ? `${totalReviews} 篇評論`
+      : percent >= 95 && totalReviews >= 500
+        ? '壓倒性好評'
+        : percent >= 80
+          ? '極度好評'
+          : percent >= 70
+            ? '大多好評'
+            : percent >= 40
+              ? '褒貶不一'
+              : '大多負評');
+
+  let tier = 'none';
+  if (totalReviews < 10) {
+    tier = percent >= 70 ? 'positive' : percent >= 40 ? 'mixed' : 'negative';
+  } else if (percent >= 85) {
+    tier = 'overwhelming';
+  } else if (percent >= 70) {
+    tier = 'positive';
+  } else if (percent >= 40) {
+    tier = 'mixed';
+  } else {
+    tier = 'negative';
+  }
+
+  return {
+    available: true,
+    percent,
+    totalReviews,
+    totalPositive,
+    totalNegative,
+    labelZh,
+    labelEn: rawLabel,
+    compactCount: formatCompactCount(totalReviews),
+    tier,
+  };
+}
+
+export const FALLBACK_USD_RATES = {
+  USD: 1,
+  TWD: 32.5,
+  HKD: 7.8,
+  JPY: 154,
+  CNY: 7.25,
+  GBP: 0.79,
+  EUR: 0.92,
+  CAD: 1.38,
+  AUD: 1.54,
+};
+
+/**
+ * Parse a displayed currency string (e.g. "$14.00", "NT$ 450", "€12.50", "£10.99", "¥2,100")
+ * into { amount, currency } or null.
+ */
+export function parsePriceText(text) {
+  if (!text || typeof text !== 'string') return null;
+  const cleaned = text.replace(/\s+/g, ' ').trim();
+
+  const patterns = [
+    { regex: /NT\$\s*([\d,]+(?:\.\d+)?)/i, currency: 'TWD' },
+    { regex: /TWD\s*([\d,]+(?:\.\d+)?)/i, currency: 'TWD' },
+    { regex: /HK\$\s*([\d,]+(?:\.\d+)?)/i, currency: 'HKD' },
+    { regex: /(?:CA|CDN)\$\s*([\d,]+(?:\.\d+)?)/i, currency: 'CAD' },
+    { regex: /A\$\s*([\d,]+(?:\.\d+)?)/i, currency: 'AUD' },
+    { regex: /US\$\s*([\d,]+(?:\.\d+)?)/i, currency: 'USD' },
+    { regex: /€\s*([\d,]+(?:\.\d+)?)/, currency: 'EUR' },
+    { regex: /£\s*([\d,]+(?:\.\d+)?)/, currency: 'GBP' },
+    { regex: /¥\s*([\d,]+(?:\.\d+)?)/, currency: 'JPY' },
+    { regex: /\$\s*([\d,]+(?:\.\d+)?)/, currency: 'USD' },
+  ];
+
+  for (const { regex, currency } of patterns) {
+    const m = cleaned.match(regex);
+    if (m) {
+      const amount = Number(m[1].replace(/,/g, ''));
+      if (!Number.isNaN(amount) && amount >= 0) {
+        return { amount, currency };
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Convert an amount from one currency to another using USD-based rates.
+ */
+export function convertCurrency(amount, fromCurrency, toCurrency, rates = FALLBACK_USD_RATES) {
+  if (typeof amount !== 'number' || Number.isNaN(amount)) return null;
+  const from = (fromCurrency || 'USD').toUpperCase();
+  const to = (toCurrency || 'TWD').toUpperCase();
+  if (from === to) return amount;
+
+  const mergedRates = { ...FALLBACK_USD_RATES, ...(rates || {}) };
+  const fromRate = mergedRates[from];
+  const toRate = mergedRates[to];
+  if (!fromRate || !toRate) return null;
+
+  return (amount / fromRate) * toRate;
+}
+
+/**
+ * Evaluate whether buying a bundle is worthwhile given selected games and bundle cost.
+ * All monetary amounts are in minor units (cents, i.e. 100 = 1.00).
+ */
+export function evaluateBundleValue({
+  selectedCount = 0,
+  pricedSelectedCount = 0,
+  selectedOwnedCount = 0,
+  selectedSteamMinor = 0,
+  bundleCostMinor = null,
+  selectedAvgReview = null,
+  currency = 'TWD',
+} = {}) {
+  if (selectedCount <= 0) {
+    return {
+      verdict: 'none',
+      emoji: '👆',
+      headline: '勾選卡片上的「想要」開始評估',
+      reason: '勾選你真正想玩的遊戲，立即比較 Steam 單買與買包的價差。',
+      savingsMinor: 0,
+      effectiveDiscountPct: 0,
+      valueRatio: 0,
+      costPerGameMinor: 0,
+      warning: null,
+    };
+  }
+
+  if (typeof bundleCostMinor !== 'number' || Number.isNaN(bundleCostMinor) || bundleCostMinor <= 0) {
+    return {
+      verdict: 'no_price',
+      emoji: '💡',
+      headline: '請輸入或選擇 Bundle 價格',
+      reason: `已選 ${selectedCount} 款遊戲（Steam 現價合計 ${formatMinorCurrency(selectedSteamMinor, currency)}），填入方案價格即可算出划算度。`,
+      savingsMinor: 0,
+      effectiveDiscountPct: 0,
+      valueRatio: 0,
+      costPerGameMinor: 0,
+      warning: null,
+    };
+  }
+
+  if (pricedSelectedCount <= 0 || selectedSteamMinor <= 0) {
+    return {
+      verdict: 'no_steam_price',
+      emoji: '⏳',
+      headline: '等待所選遊戲 Steam 價格載入',
+      reason: '目前所選遊戲尚未取得有效的 Steam 售價（或皆為免費遊戲）。',
+      savingsMinor: 0,
+      effectiveDiscountPct: 0,
+      valueRatio: 0,
+      costPerGameMinor: Math.round(bundleCostMinor / selectedCount),
+      warning: null,
+    };
+  }
+
+  const savingsMinor = selectedSteamMinor - bundleCostMinor;
+  const valueRatio = selectedSteamMinor / bundleCostMinor;
+  const effectiveDiscountPct = Math.round((1 - bundleCostMinor / selectedSteamMinor) * 100);
+  const costPerGameMinor = Math.round(bundleCostMinor / selectedCount);
+  const savingsText = formatMinorCurrency(Math.abs(savingsMinor), currency);
+  const perGameText = formatMinorCurrency(costPerGameMinor, currency);
+
+  const warnings = [];
+  if (selectedAvgReview !== null && selectedAvgReview < 65) {
+    warnings.push(`所選遊戲平均好評率偏低（${selectedAvgReview}%）`);
+  }
+  if (selectedOwnedCount > 0) {
+    warnings.push(`包含 ${selectedOwnedCount} 款你已擁有的遊戲`);
+  }
+  const warning = warnings.length > 0 ? warnings.join('；') : null;
+
+  if (valueRatio >= 2.2) {
+    return {
+      verdict: 'great',
+      emoji: '🔥',
+      headline: '超級划算！閉眼入手',
+      reason: `比 Steam 直接買省 ${savingsText}（相當於 -${effectiveDiscountPct}%，均價 ${perGameText}/款），就算等特賣也很難更低。`,
+      savingsMinor,
+      effectiveDiscountPct,
+      valueRatio: Number(valueRatio.toFixed(2)),
+      costPerGameMinor,
+      warning,
+    };
+  }
+
+  if (valueRatio >= 1.35) {
+    return {
+      verdict: 'good',
+      emoji: '✅',
+      headline: '值得入手',
+      reason: `比 Steam 現價省 ${savingsText}（相當於 -${effectiveDiscountPct}%，均價 ${perGameText}/款），近期想玩買包很划算。`,
+      savingsMinor,
+      effectiveDiscountPct,
+      valueRatio: Number(valueRatio.toFixed(2)),
+      costPerGameMinor,
+      warning,
+    };
+  }
+
+  if (valueRatio >= 1.0) {
+    return {
+      verdict: 'fair',
+      emoji: '🤔',
+      headline: '普通，可考慮等 Steam 特價',
+      reason: `僅比 Steam 現價省 ${savingsText}（-${effectiveDiscountPct}%）；若不急著玩，等 Steam 史低特賣可能更便宜。`,
+      savingsMinor,
+      effectiveDiscountPct,
+      valueRatio: Number(valueRatio.toFixed(2)),
+      costPerGameMinor,
+      warning,
+    };
+  }
+
+  return {
+    verdict: 'poor',
+    emoji: '❌',
+    headline: '不划算，Steam 單買更省',
+    reason: `買包反而比單買這 ${selectedCount} 款貴了 ${savingsText}，建議直接到 Steam 單買想要的就好。`,
+    savingsMinor,
+    effectiveDiscountPct,
+    valueRatio: Number(valueRatio.toFixed(2)),
+    costPerGameMinor,
+    warning,
+  };
+}
+
+/**
+ * Fallback: compute review summary from Steam's appreviewhistogram rollups.
+ */
+export function formatHistogramReviews(histogramData) {
+  const rollups = histogramData?.results?.rollups;
+  if (!Array.isArray(rollups) || rollups.length === 0) {
+    return formatReviewSummary(null);
+  }
+
+  let totalPositive = 0;
+  let totalNegative = 0;
+  for (const r of rollups) {
+    totalPositive += Number(r?.recommendations_up || 0);
+    totalNegative += Number(r?.recommendations_down || 0);
+  }
+
+  return formatReviewSummary({
+    total_positive: totalPositive,
+    total_negative: totalNegative,
+    total_reviews: totalPositive + totalNegative,
+  });
+}

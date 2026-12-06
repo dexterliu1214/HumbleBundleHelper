@@ -1,0 +1,182 @@
+import { SUPPORTED_REGIONS } from './shared.js';
+
+const enabledToggle = document.getElementById('enabledToggle');
+const countrySelect = document.getElementById('countrySelect');
+const dimOwnedToggle = document.getElementById('dimOwnedToggle');
+const showSummaryToggle = document.getElementById('showSummaryToggle');
+const steamStatusBadge = document.getElementById('steamStatusBadge');
+const steamStatusDetail = document.getElementById('steamStatusDetail');
+const syncSteamBtn = document.getElementById('syncSteamBtn');
+const steamLoginBtn = document.getElementById('steamLoginBtn');
+const steamApiKeyInput = document.getElementById('steamApiKey');
+const steamId64Input = document.getElementById('steamId64');
+const saveApiBtn = document.getElementById('saveApiBtn');
+const cacheStatsEl = document.getElementById('cacheStats');
+const clearCacheBtn = document.getElementById('clearCacheBtn');
+const toastEl = document.getElementById('toast');
+
+let toastTimer = null;
+
+function showToast(text) {
+  toastEl.textContent = text;
+  toastEl.classList.add('show');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toastEl.classList.remove('show');
+  }, 2200);
+}
+
+function populateRegions() {
+  countrySelect.innerHTML = '';
+  for (const r of SUPPORTED_REGIONS) {
+    const opt = document.createElement('option');
+    opt.value = r.code;
+    opt.textContent = r.label;
+    countrySelect.appendChild(opt);
+  }
+}
+
+function renderLibraryStatus(library) {
+  if (!library) {
+    steamStatusBadge.textContent = '未知';
+    steamStatusBadge.className = 'status-badge status-neutral';
+    steamStatusDetail.textContent = '尚未同步 Steam 遊戲庫。';
+    return;
+  }
+
+  if (library.loggedIn) {
+    steamStatusBadge.textContent = '已連線';
+    steamStatusBadge.className = 'status-badge status-ok';
+    const sourceLabel =
+      library.source === 'both'
+        ? '瀏覽器 + Web API'
+        : library.source === 'web_api'
+          ? 'Steam Web API'
+          : 'Steam 瀏覽器登入';
+    const timeStr = library.fetchedAt
+      ? new Date(library.fetchedAt).toLocaleTimeString('zh-TW', {
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      : '';
+    steamStatusDetail.textContent = `來源：${sourceLabel} • 已擁有 ${library.ownedCount.toLocaleString()} 款、願望清單 ${library.wishlistCount.toLocaleString()} 款${timeStr ? `（${timeStr} 更新）` : ''}`;
+    steamLoginBtn.style.display = 'none';
+  } else {
+    steamStatusBadge.textContent = '未登入 Steam';
+    steamStatusBadge.className = 'status-badge status-warn';
+    steamStatusDetail.textContent =
+      library.error ||
+      '請在 Chrome 登入 store.steampowered.com 後點擊「重新同步」，或在下方填寫 Steam Web API。';
+    steamLoginBtn.style.display = 'inline-flex';
+  }
+}
+
+async function refreshCacheStats() {
+  const stats = await chrome.runtime.sendMessage({ type: 'GET_CACHE_STATS' });
+  const count = stats?.gameCacheCount ?? 0;
+  cacheStatsEl.textContent = `目前已快取 ${count} 款遊戲資料（6 小時自動更新）`;
+}
+
+async function savePartialSettings(payload, refreshLibrary = false) {
+  const res = await chrome.runtime.sendMessage({
+    type: 'SAVE_SETTINGS',
+    payload,
+    refreshLibrary,
+  });
+  return res;
+}
+
+async function initPopup() {
+  populateRegions();
+
+  const res = await chrome.runtime.sendMessage({ type: 'GET_SETTINGS' });
+  const settings = res?.settings || {};
+
+  enabledToggle.checked = settings.enabled !== false;
+  countrySelect.value = settings.countryCode || 'TW';
+  dimOwnedToggle.checked = settings.dimOwned !== false;
+  showSummaryToggle.checked = settings.showSummaryBar !== false;
+  steamApiKeyInput.value = settings.steamApiKey || '';
+  steamId64Input.value = settings.steamId64 || '';
+
+  renderLibraryStatus(res?.library);
+  await refreshCacheStats();
+}
+
+enabledToggle.addEventListener('change', async () => {
+  await savePartialSettings({ enabled: enabledToggle.checked });
+  showToast(enabledToggle.checked ? '已啟用擴充功能' : '已暫停擴充功能');
+});
+
+countrySelect.addEventListener('change', async () => {
+  await savePartialSettings({ countryCode: countrySelect.value });
+  showToast(`已切換 Steam 地區為 ${countrySelect.value}`);
+});
+
+dimOwnedToggle.addEventListener('change', async () => {
+  await savePartialSettings({ dimOwned: dimOwnedToggle.checked });
+});
+
+showSummaryToggle.addEventListener('change', async () => {
+  await savePartialSettings({ showSummaryBar: showSummaryToggle.checked });
+});
+
+syncSteamBtn.addEventListener('click', async () => {
+  syncSteamBtn.disabled = true;
+  syncSteamBtn.textContent = '同步中...';
+  try {
+    const res = await chrome.runtime.sendMessage({
+      type: 'GET_STEAM_LIBRARY',
+      forceRefresh: true,
+    });
+    renderLibraryStatus(res?.library);
+    showToast(
+      res?.library?.loggedIn
+        ? `同步成功！共 ${res.library.ownedCount} 款遊戲`
+        : '尚未偵測到 Steam 登入狀態'
+    );
+  } finally {
+    syncSteamBtn.disabled = false;
+    syncSteamBtn.textContent = '重新同步遊戲庫';
+  }
+});
+
+saveApiBtn.addEventListener('click', async () => {
+  const steamApiKey = steamApiKeyInput.value.trim();
+  const steamId64 = steamId64Input.value.trim();
+
+  if (steamId64 && !/^\d{17}$/.test(steamId64)) {
+    showToast('SteamID64 必須為 17 位數字');
+    return;
+  }
+
+  saveApiBtn.disabled = true;
+  saveApiBtn.textContent = '儲存並同步中...';
+  try {
+    await savePartialSettings({ steamApiKey, steamId64 }, true);
+    const res = await chrome.runtime.sendMessage({
+      type: 'GET_STEAM_LIBRARY',
+      forceRefresh: false,
+    });
+    renderLibraryStatus(res?.library);
+    showToast('設定已儲存並同步');
+  } finally {
+    saveApiBtn.disabled = false;
+    saveApiBtn.textContent = '儲存並同步';
+  }
+});
+
+clearCacheBtn.addEventListener('click', async () => {
+  clearCacheBtn.disabled = true;
+  try {
+    const res = await chrome.runtime.sendMessage({ type: 'CLEAR_CACHE' });
+    await refreshCacheStats();
+    showToast(`已清除 ${res?.cleared ?? 0} 筆快取`);
+  } finally {
+    clearCacheBtn.disabled = false;
+  }
+});
+
+initPopup().catch((err) => {
+  steamStatusDetail.textContent = `載入設定失敗：${err?.message || err}`;
+});

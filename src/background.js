@@ -1,0 +1,541 @@
+import {
+  DEFAULT_SETTINGS,
+  FALLBACK_USD_RATES,
+  buildSearchQueries,
+  formatHistogramReviews,
+  formatReviewSummary,
+  formatSteamPrice,
+  formatStoreBrowseReviews,
+  isNonGameItem,
+  normalizeTitle,
+  pickBestSteamMatch,
+} from './shared.js';
+
+const GAME_CACHE_PREFIX = 'hbsh_game_v3:';
+const LEGACY_CACHE_PREFIXES = ['hbsh_game:', 'hbsh_game_v2:'];
+const USERDATA_CACHE_KEY = 'hbsh_steam_userdata';
+const RATES_CACHE_KEY = 'hbsh_fx_rates';
+const SETTINGS_KEY = 'hbsh_settings';
+const USERDATA_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const RATES_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+const NOT_FOUND_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
+const MAX_CACHE_ENTRIES = 600;
+const MAX_CONCURRENCY = 4;
+
+// Concurrency queue for Steam API requests
+let activeRequests = 0;
+const requestQueue = [];
+
+function enqueueTask(fn) {
+  return new Promise((resolve, reject) => {
+    const run = async () => {
+      activeRequests++;
+      try {
+        resolve(await fn());
+      } catch (err) {
+        reject(err);
+      } finally {
+        activeRequests--;
+        if (requestQueue.length > 0) {
+          const next = requestQueue.shift();
+          next();
+        }
+      }
+    };
+
+    if (activeRequests < MAX_CONCURRENCY) {
+      run();
+    } else {
+      requestQueue.push(run);
+    }
+  });
+}
+
+// In-flight deduplication map
+const inFlightGames = new Map();
+let inFlightLibrary = null;
+let inFlightRates = null;
+
+async function getExchangeRates() {
+  const cached = await chrome.storage.local.get(RATES_CACHE_KEY);
+  const entry = cached[RATES_CACHE_KEY];
+  if (entry && entry.rates && Date.now() - entry.fetchedAt < RATES_TTL_MS) {
+    return entry.rates;
+  }
+
+  if (inFlightRates) return inFlightRates;
+
+  inFlightRates = (async () => {
+    try {
+      const data = await fetchJsonWithRetry('https://open.er-api.com/v6/latest/USD', { method: 'GET' }, 0);
+      if (data && data.result === 'success' && data.rates) {
+        const rates = { ...FALLBACK_USD_RATES };
+        for (const code of Object.keys(FALLBACK_USD_RATES)) {
+          if (typeof data.rates[code] === 'number' && data.rates[code] > 0) {
+            rates[code] = data.rates[code];
+          }
+        }
+        await chrome.storage.local.set({
+          [RATES_CACHE_KEY]: { rates, fetchedAt: Date.now() },
+        });
+        return rates;
+      }
+    } catch {
+      // Fall back to built-in reference rates
+    }
+    return FALLBACK_USD_RATES;
+  })().finally(() => {
+    inFlightRates = null;
+  });
+
+  return inFlightRates;
+}
+
+async function getSettings() {
+  try {
+    const result = await chrome.storage.sync.get(SETTINGS_KEY);
+    return { ...DEFAULT_SETTINGS, ...(result[SETTINGS_KEY] || {}) };
+  } catch {
+    const result = await chrome.storage.local.get(SETTINGS_KEY);
+    return { ...DEFAULT_SETTINGS, ...(result[SETTINGS_KEY] || {}) };
+  }
+}
+
+async function saveSettings(partial) {
+  const current = await getSettings();
+  const next = { ...current, ...partial };
+  try {
+    await chrome.storage.sync.set({ [SETTINGS_KEY]: next });
+  } catch {
+    await chrome.storage.local.set({ [SETTINGS_KEY]: next });
+  }
+  return next;
+}
+
+async function fetchJsonWithRetry(url, options = {}, retries = 1) {
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const response = await fetch(url, options);
+    if (response.status === 429 || response.status >= 500) {
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+        continue;
+      }
+    }
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status} for ${url}`);
+    }
+    return response.json();
+  }
+  throw new Error(`Failed to fetch ${url}`);
+}
+
+/**
+ * Fetch user's Steam owned apps & wishlist.
+ * Primary: Steam store session cookies via dynamicstore/userdata.
+ * Secondary (optional): Steam Web API GetOwnedGames if apiKey + steamId64 are configured.
+ */
+async function fetchSteamLibraryFresh(settings) {
+  const ownedSet = new Set();
+  const wishlistSet = new Set();
+  let source = 'none';
+  let loggedIn = false;
+  let error = null;
+
+  // 1. Try browser Steam session first (zero-config)
+  try {
+    const data = await fetchJsonWithRetry(
+      'https://store.steampowered.com/dynamicstore/userdata/',
+      {
+        method: 'GET',
+        credentials: 'include',
+        headers: {
+          Accept: 'application/json, text/javascript, */*; q=0.01',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+      },
+      1
+    );
+
+    const ownedApps = Array.isArray(data?.rgOwnedApps) ? data.rgOwnedApps : [];
+    const ownedPackages = Array.isArray(data?.rgOwnedPackages) ? data.rgOwnedPackages : [];
+    const wishlist = Array.isArray(data?.rgWishlist) ? data.rgWishlist : [];
+
+    if (ownedApps.length > 0 || ownedPackages.length > 0 || wishlist.length > 0) {
+      loggedIn = true;
+      source = 'browser_session';
+      for (const id of ownedApps) ownedSet.add(Number(id));
+      for (const id of wishlist) wishlistSet.add(Number(id));
+    }
+  } catch (err) {
+    error = err.message;
+  }
+
+  // 2. Optionally merge Steam Web API owned games if configured
+  const apiKey = (settings.steamApiKey || '').trim();
+  const steamId64 = (settings.steamId64 || '').trim();
+  if (apiKey && /^\d{17}$/.test(steamId64)) {
+    try {
+      const apiUrl =
+        `https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/` +
+        `?key=${encodeURIComponent(apiKey)}&steamid=${encodeURIComponent(steamId64)}` +
+        `&include_played_free_games=1&format=json`;
+      const apiData = await fetchJsonWithRetry(apiUrl, { method: 'GET' }, 1);
+      const games = apiData?.response?.games;
+      if (Array.isArray(games)) {
+        loggedIn = true;
+        source = source === 'browser_session' ? 'both' : 'web_api';
+        error = null;
+        for (const g of games) {
+          if (g && g.appid) ownedSet.add(Number(g.appid));
+        }
+      }
+    } catch (err) {
+      if (!loggedIn) {
+        error = `Steam Web API 失敗: ${err.message}`;
+      }
+    }
+  }
+
+  const library = {
+    loggedIn,
+    source,
+    ownedApps: Array.from(ownedSet),
+    wishlistApps: Array.from(wishlistSet),
+    ownedCount: ownedSet.size,
+    wishlistCount: wishlistSet.size,
+    fetchedAt: Date.now(),
+    error,
+  };
+
+  await chrome.storage.local.set({ [USERDATA_CACHE_KEY]: library });
+  return library;
+}
+
+async function getSteamLibrary(forceRefresh = false) {
+  if (!forceRefresh) {
+    const cached = await chrome.storage.local.get(USERDATA_CACHE_KEY);
+    const entry = cached[USERDATA_CACHE_KEY];
+    if (entry && Date.now() - entry.fetchedAt < USERDATA_TTL_MS) {
+      return entry;
+    }
+  }
+
+  if (inFlightLibrary && !forceRefresh) {
+    return inFlightLibrary;
+  }
+
+  const settings = await getSettings();
+  inFlightLibrary = fetchSteamLibraryFresh(settings).finally(() => {
+    inFlightLibrary = null;
+  });
+  return inFlightLibrary;
+}
+
+async function searchSteamApp(rawTitle, countryCode) {
+  const queries = buildSearchQueries(rawTitle);
+  for (const query of queries) {
+    const url =
+      `https://store.steampowered.com/api/storesearch/` +
+      `?term=${encodeURIComponent(query)}&l=english&cc=${encodeURIComponent(countryCode)}`;
+    try {
+      const data = await fetchJsonWithRetry(url, { method: 'GET' }, 1);
+      const match = pickBestSteamMatch(rawTitle, data?.items || []);
+      if (match) {
+        return match;
+      }
+    } catch {
+      // Try next query variant if available
+    }
+  }
+  return null;
+}
+
+async function fetchStoreBrowseItem(appId, countryCode) {
+  const payload = {
+    ids: [{ appid: Number(appId) }],
+    context: {
+      language: 'tchinese',
+      country_code: countryCode,
+    },
+    data_request: {
+      include_reviews: true,
+    },
+  };
+  const url =
+    `https://api.steampowered.com/IStoreBrowseService/GetItems/v1/` +
+    `?input_json=${encodeURIComponent(JSON.stringify(payload))}`;
+  try {
+    const data = await fetchJsonWithRetry(url, { method: 'GET' }, 1);
+    const item = data?.response?.store_items?.[0];
+    if (item && item.success === 1) {
+      return item;
+    }
+  } catch {
+    // Fall back to appdetails + appreviewhistogram
+  }
+  return null;
+}
+
+async function fetchAppDetails(appId, countryCode) {
+  const url =
+    `https://store.steampowered.com/api/appdetails` +
+    `?appids=${encodeURIComponent(appId)}&cc=${encodeURIComponent(countryCode)}&l=tchinese`;
+  try {
+    const data = await fetchJsonWithRetry(url, { method: 'GET' }, 1);
+    const entry = data?.[String(appId)];
+    if (entry && entry.success && entry.data) {
+      return entry.data;
+    }
+  } catch {
+    // Gracefully fall back to storesearch price
+  }
+  return null;
+}
+
+async function fetchAppReviewHistogram(appId) {
+  const url = `https://store.steampowered.com/appreviewhistogram/${encodeURIComponent(appId)}?l=english`;
+  try {
+    const data = await fetchJsonWithRetry(url, { method: 'GET' }, 1);
+    if (data && data.success === 1) {
+      return formatHistogramReviews(data);
+    }
+  } catch {
+    // Ignore transient review failure
+  }
+  return formatReviewSummary(null);
+}
+
+async function pruneGameCacheIfNeeded() {
+  const all = await chrome.storage.local.get(null);
+  const legacyKeys = Object.keys(all).filter((k) =>
+    LEGACY_CACHE_PREFIXES.some((prefix) => k.startsWith(prefix))
+  );
+  const gameEntries = Object.entries(all)
+    .filter(([k]) => k.startsWith(GAME_CACHE_PREFIX))
+    .sort((a, b) => (a[1]?.fetchedAt || 0) - (b[1]?.fetchedAt || 0));
+
+  const toRemove = [...legacyKeys];
+  if (gameEntries.length > MAX_CACHE_ENTRIES) {
+    toRemove.push(
+      ...gameEntries
+        .slice(0, gameEntries.length - Math.floor(MAX_CACHE_ENTRIES * 0.8))
+        .map(([k]) => k)
+    );
+  }
+  if (toRemove.length > 0) {
+    await chrome.storage.local.remove(toRemove);
+  }
+}
+
+async function lookupGameMetadata({ title, knownAppId = null, forceRefresh = false }) {
+  const settings = await getSettings();
+  const countryCode = (settings.countryCode || 'TW').toUpperCase();
+  const ttlMs = (settings.cacheTtlHours || 6) * 60 * 60 * 1000;
+
+  if (!knownAppId && isNonGameItem(title)) {
+    return { skipped: true, found: false, title };
+  }
+
+  const normKey = knownAppId ? `app_${knownAppId}` : normalizeTitle(title);
+  if (!normKey) {
+    return { skipped: true, found: false, title };
+  }
+
+  const cacheKey = `${GAME_CACHE_PREFIX}${countryCode}:${normKey}`;
+
+  if (!forceRefresh) {
+    const stored = await chrome.storage.local.get(cacheKey);
+    const cached = stored[cacheKey];
+    if (cached) {
+      const maxAge = cached.found ? ttlMs : NOT_FOUND_TTL_MS;
+      if (Date.now() - cached.fetchedAt < maxAge) {
+        return cached;
+      }
+    }
+  }
+
+  if (inFlightGames.has(cacheKey)) {
+    return inFlightGames.get(cacheKey);
+  }
+
+  const task = enqueueTask(async () => {
+    let appId = knownAppId ? Number(knownAppId) : null;
+    let searchMatch = null;
+
+    if (!appId) {
+      searchMatch = await searchSteamApp(title, countryCode);
+      if (searchMatch) {
+        appId = Number(searchMatch.id);
+      }
+    }
+
+    if (!appId) {
+      const notFoundResult = {
+        found: false,
+        title,
+        countryCode,
+        searchUrl: `https://store.steampowered.com/search/?term=${encodeURIComponent(title)}`,
+        fetchedAt: Date.now(),
+      };
+      await chrome.storage.local.set({ [cacheKey]: notFoundResult });
+      return notFoundResult;
+    }
+
+    const storeItem = await fetchStoreBrowseItem(appId, countryCode);
+
+    let review = formatStoreBrowseReviews(storeItem?.reviews);
+    let appDetails = null;
+
+    const needsPriceFallback = !storeItem?.is_free && !storeItem?.best_purchase_option;
+    const needsReviewFallback = !review.available;
+
+    if (needsPriceFallback || needsReviewFallback) {
+      const [fallbackDetails, fallbackReview] = await Promise.all([
+        needsPriceFallback ? fetchAppDetails(appId, countryCode) : Promise.resolve(null),
+        needsReviewFallback ? fetchAppReviewHistogram(appId) : Promise.resolve(null),
+      ]);
+      appDetails = fallbackDetails;
+      if (fallbackReview?.available) {
+        review = fallbackReview;
+      }
+    }
+
+    const price = formatSteamPrice({
+      storeItem,
+      appDetails,
+      searchPrice: searchMatch?.price || null,
+      countryCode,
+    });
+
+    const result = {
+      found: true,
+      appId,
+      title,
+      steamName: storeItem?.name || appDetails?.name || searchMatch?.name || title,
+      storeUrl: `https://store.steampowered.com/app/${appId}/`,
+      price,
+      review,
+      matchScore: searchMatch?.matchScore ?? 1,
+      countryCode,
+      fetchedAt: Date.now(),
+    };
+
+    await chrome.storage.local.set({ [cacheKey]: result });
+    pruneGameCacheIfNeeded().catch(() => {});
+    return result;
+  }).finally(() => {
+    inFlightGames.delete(cacheKey);
+  });
+
+  inFlightGames.set(cacheKey, task);
+  return task;
+}
+
+function attachOwnership(gameData, library) {
+  if (!gameData || !gameData.found || !gameData.appId) {
+    return {
+      ...gameData,
+      owned: false,
+      wishlisted: false,
+      steamLoggedIn: Boolean(library?.loggedIn),
+    };
+  }
+  const appId = Number(gameData.appId);
+  const owned = Array.isArray(library?.ownedApps) && library.ownedApps.includes(appId);
+  const wishlisted = Array.isArray(library?.wishlistApps) && library.wishlistApps.includes(appId);
+  return {
+    ...gameData,
+    owned,
+    wishlisted,
+    steamLoggedIn: Boolean(library?.loggedIn),
+  };
+}
+
+async function getCacheStats() {
+  const all = await chrome.storage.local.get(null);
+  const gameKeys = Object.keys(all).filter((k) => k.startsWith(GAME_CACHE_PREFIX));
+  return {
+    gameCacheCount: gameKeys.length,
+    userdata: all[USERDATA_CACHE_KEY] || null,
+  };
+}
+
+const CACHE_BUST_KEY = 'hbsh_cache_cleared_at';
+
+async function clearGameCache() {
+  const all = await chrome.storage.local.get(null);
+  const gameKeys = Object.keys(all).filter(
+    (k) =>
+      k.startsWith(GAME_CACHE_PREFIX) ||
+      LEGACY_CACHE_PREFIXES.some((prefix) => k.startsWith(prefix))
+  );
+  if (gameKeys.length > 0) {
+    await chrome.storage.local.remove(gameKeys);
+  }
+  await chrome.storage.local.set({ [CACHE_BUST_KEY]: Date.now() });
+  return { cleared: gameKeys.length };
+}
+
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (!message || !message.type) return false;
+
+  (async () => {
+    switch (message.type) {
+      case 'GET_SETTINGS': {
+        const [settings, library, rates] = await Promise.all([
+          getSettings(),
+          getSteamLibrary(false),
+          getExchangeRates(),
+        ]);
+        return { settings, library, rates };
+      }
+
+      case 'GET_EXCHANGE_RATES': {
+        const rates = await getExchangeRates();
+        return { ok: true, rates };
+      }
+
+      case 'SAVE_SETTINGS': {
+        const settings = await saveSettings(message.payload || {});
+        if (message.refreshLibrary) {
+          await getSteamLibrary(true);
+        }
+        return { ok: true, settings };
+      }
+
+      case 'GET_STEAM_LIBRARY': {
+        const library = await getSteamLibrary(Boolean(message.forceRefresh));
+        return { ok: true, library };
+      }
+
+      case 'LOOKUP_GAME': {
+        const [meta, library] = await Promise.all([
+          lookupGameMetadata({
+            title: message.title,
+            knownAppId: message.knownAppId || null,
+            forceRefresh: Boolean(message.forceRefresh),
+          }),
+          getSteamLibrary(false),
+        ]);
+        return attachOwnership(meta, library);
+      }
+
+      case 'GET_CACHE_STATS': {
+        return await getCacheStats();
+      }
+
+      case 'CLEAR_CACHE': {
+        return await clearGameCache();
+      }
+
+      default:
+        return { error: `Unknown message type: ${message.type}` };
+    }
+  })()
+    .then(sendResponse)
+    .catch((err) => {
+      sendResponse({ error: err?.message || String(err) });
+    });
+
+  return true; // Keep message channel open for async response
+});

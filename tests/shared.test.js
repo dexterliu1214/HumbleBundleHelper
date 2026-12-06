@@ -1,0 +1,310 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  buildSearchQueries,
+  convertCurrency,
+  evaluateBundleValue,
+  extractSteamAppIdFromUrl,
+  formatCompactCount,
+  formatHistogramReviews,
+  formatReviewSummary,
+  formatSteamPrice,
+  formatStoreBrowseReviews,
+  isNonGameItem,
+  normalizeTitle,
+  parsePriceText,
+  pickBestSteamMatch,
+} from '../src/shared.js';
+
+describe('isNonGameItem', () => {
+  it('filters out coupons and Humble perks', () => {
+    assert.equal(isNonGameItem('50% off Control Ultimate Edition Coupon'), true);
+    assert.equal(isNonGameItem('1 Month of Humble Choice'), true);
+    assert.equal(isNonGameItem('$5 Store Credit'), true);
+  });
+
+  it('keeps legitimate game titles', () => {
+    assert.equal(isNonGameItem('Hollow Knight'), false);
+    assert.equal(isNonGameItem('Cyberpunk 2077: Phantom Liberty'), false);
+    assert.equal(isNonGameItem('100% Orange Juice'), false);
+  });
+});
+
+describe('normalizeTitle & buildSearchQueries', () => {
+  it('normalizes trademark symbols, platform tags, and punctuation', () => {
+    assert.equal(normalizeTitle('Hollow Knight™ (Steam)'), 'hollow knight');
+    assert.equal(normalizeTitle('Ori & the Blind Forest®'), 'ori and the blind forest');
+  });
+
+  it('generates fallback queries stripping edition suffixes and dash separators', () => {
+    const queries = buildSearchQueries('Borderlands 3: Super Deluxe Edition (Steam)');
+    assert.equal(queries[0], 'Borderlands 3: Super Deluxe Edition');
+    assert.ok(queries.includes('Borderlands 3'));
+
+    const grendizerQueries = buildSearchQueries('UFO ROBOT GRENDIZER - The Feast of the Wolves');
+    assert.ok(grendizerQueries.includes('UFO ROBOT GRENDIZER The Feast of the Wolves'));
+    assert.ok(grendizerQueries.includes('UFO ROBOT GRENDIZER'));
+  });
+});
+
+describe('pickBestSteamMatch', () => {
+  it('matches ASCII hyphen title against Steam en-dash title while avoiding soundtrack/DLC', () => {
+    const items = [
+      { id: 2696630, type: 'app', name: 'UFO ROBOT GRENDIZER – The Feast of the Wolves - Soundtrack' },
+      { id: 2438721, type: 'app', name: 'UFO ROBOT GRENDIZER - The Feast of the Wolves - Digital Deluxe Upgrade' },
+      { id: 2295970, type: 'app', name: 'UFO ROBOT GRENDIZER – The Feast of the Wolves' },
+    ];
+    const match = pickBestSteamMatch('UFO ROBOT GRENDIZER - The Feast of the Wolves', items);
+    assert.equal(match?.id, 2295970);
+  });
+
+  it('avoids matching soundtracks when searching for the base game', () => {
+    const items = [
+      { id: 598190, type: 'app', name: 'Hollow Knight - Official Soundtrack' },
+      { id: 367520, type: 'app', name: 'Hollow Knight' },
+    ];
+    const match = pickBestSteamMatch('Hollow Knight', items);
+    assert.equal(match?.id, 367520);
+  });
+
+  it('distinguishes sequel numbers accurately', () => {
+    const items = [
+      { id: 49520, type: 'app', name: 'Borderlands 2' },
+      { id: 397540, type: 'app', name: 'Borderlands 3' },
+    ];
+    const match = pickBestSteamMatch('Borderlands 3: Super Deluxe Edition', items);
+    assert.equal(match?.id, 397540);
+  });
+
+  it('returns null when results are unrelated', () => {
+    const items = [
+      { id: 730, type: 'app', name: 'Counter-Strike 2' },
+      { id: 570, type: 'app', name: 'Dota 2' },
+    ];
+    const match = pickBestSteamMatch('Stardew Valley', items);
+    assert.equal(match, null);
+  });
+});
+
+describe('formatSteamPrice', () => {
+  it('formats discounted appdetails price_overview', () => {
+    const price = formatSteamPrice({
+      appDetails: {
+        is_free: false,
+        price_overview: {
+          currency: 'TWD',
+          initial: 48800,
+          final: 24400,
+          discount_percent: 50,
+          initial_formatted: 'NT$ 488',
+          final_formatted: 'NT$ 244',
+        },
+      },
+      countryCode: 'TW',
+    });
+    assert.equal(price.available, true);
+    assert.equal(price.discountPercent, 50);
+    assert.equal(price.finalFormatted, 'NT$ 244');
+    assert.equal(price.initialFormatted, 'NT$ 488');
+    assert.equal(price.finalMinor, 24400);
+  });
+
+  it('handles free-to-play titles', () => {
+    const price = formatSteamPrice({
+      appDetails: { is_free: true },
+      countryCode: 'TW',
+    });
+    assert.equal(price.isFree, true);
+    assert.equal(price.finalFormatted, '免費遊玩');
+    assert.equal(price.finalMinor, 0);
+  });
+
+  it('formats IStoreBrowseService best_purchase_option prices cleanly', () => {
+    const price = formatSteamPrice({
+      storeItem: {
+        best_purchase_option: {
+          final_price_in_cents: '40800',
+          original_price_in_cents: '81600',
+          discount_pct: 50,
+          formatted_final_price: 'NT$ 408.00',
+          formatted_original_price: 'NT$ 816.00',
+        },
+      },
+      countryCode: 'TW',
+    });
+    assert.equal(price.available, true);
+    assert.equal(price.finalFormatted, 'NT$ 408');
+    assert.equal(price.initialFormatted, 'NT$ 816');
+    assert.equal(price.discountPercent, 50);
+    assert.equal(price.finalMinor, 40800);
+  });
+
+  it('falls back to storesearch price when appdetails is unavailable', () => {
+    const price = formatSteamPrice({
+      searchPrice: { currency: 'USD', initial: 2999, final: 1499 },
+      countryCode: 'US',
+    });
+    assert.equal(price.available, true);
+    assert.equal(price.discountPercent, 50);
+    assert.equal(price.finalFormatted, '$ 14.99');
+    assert.equal(price.initialFormatted, '$ 29.99');
+  });
+});
+
+describe('formatReviewSummary', () => {
+  it('computes percentage, zh label, tier, and compact count', () => {
+    const review = formatReviewSummary({
+      review_score_desc: 'Overwhelmingly Positive',
+      total_positive: 97000,
+      total_negative: 3000,
+      total_reviews: 100000,
+    });
+    assert.equal(review.available, true);
+    assert.equal(review.percent, 97);
+    assert.equal(review.labelZh, '壓倒性好評');
+    assert.equal(review.tier, 'overwhelming');
+    assert.equal(review.compactCount, '100K');
+  });
+
+  it('handles mixed reviews', () => {
+    const review = formatReviewSummary({
+      review_score_desc: 'Mixed',
+      total_positive: 580,
+      total_negative: 420,
+      total_reviews: 1000,
+    });
+    assert.equal(review.percent, 58);
+    assert.equal(review.labelZh, '褒貶不一');
+    assert.equal(review.tier, 'mixed');
+    assert.equal(review.compactCount, '1K');
+  });
+
+  it('handles games without reviews', () => {
+    const review = formatReviewSummary({ total_reviews: 0, total_positive: 0, total_negative: 0 });
+    assert.equal(review.available, false);
+    assert.equal(review.labelZh, '暫無評價');
+    assert.equal(review.tier, 'none');
+  });
+
+  it('formats IStoreBrowseService summary_filtered reviews', () => {
+    const review = formatStoreBrowseReviews({
+      summary_filtered: {
+        review_count: 3740,
+        percent_positive: 85,
+        review_score: 8,
+        review_score_label: '極度好評',
+      },
+    });
+    assert.equal(review.available, true);
+    assert.equal(review.percent, 85);
+    assert.equal(review.labelZh, '極度好評');
+    assert.equal(review.compactCount, '3.7K');
+    assert.equal(review.tier, 'overwhelming');
+  });
+
+  it('computes fallback reviews from appreviewhistogram rollups', () => {
+    const review = formatHistogramReviews({
+      success: 1,
+      results: {
+        rollups: [
+          { recommendations_up: 80, recommendations_down: 20 },
+          { recommendations_up: 90, recommendations_down: 10 },
+        ],
+      },
+    });
+    assert.equal(review.available, true);
+    assert.equal(review.percent, 85);
+    assert.equal(review.totalReviews, 200);
+    assert.equal(review.totalPositive, 170);
+    assert.equal(review.totalNegative, 30);
+  });
+});
+
+describe('helpers', () => {
+  it('extracts Steam AppID from store/community URLs', () => {
+    assert.equal(extractSteamAppIdFromUrl('https://store.steampowered.com/app/367520/Hollow_Knight/'), 367520);
+    assert.equal(extractSteamAppIdFromUrl('https://steamcommunity.com/app/1245620'), 1245620);
+    assert.equal(extractSteamAppIdFromUrl('https://www.humblebundle.com/games/foo'), null);
+  });
+
+  it('formats compact counts cleanly', () => {
+    assert.equal(formatCompactCount(850), '850');
+    assert.equal(formatCompactCount(1250), '1.3K');
+    assert.equal(formatCompactCount(45200), '45K');
+    assert.equal(formatCompactCount(1450000), '1.5M');
+  });
+});
+
+describe('bundle value evaluation', () => {
+  it('parses Humble tier price strings across currencies', () => {
+    assert.deepEqual(parsePriceText('9 items for $14.00'), { amount: 14, currency: 'USD' });
+    assert.deepEqual(parsePriceText('NT$ 450'), { amount: 450, currency: 'TWD' });
+    assert.deepEqual(parsePriceText('€12.50'), { amount: 12.5, currency: 'EUR' });
+    assert.deepEqual(parsePriceText('¥2,100'), { amount: 2100, currency: 'JPY' });
+  });
+
+  it('converts currencies accurately using exchange rates', () => {
+    const twd = convertCurrency(14, 'USD', 'TWD', { USD: 1, TWD: 32 });
+    assert.equal(twd, 448);
+    assert.equal(convertCurrency(500, 'TWD', 'TWD'), 500);
+  });
+
+  it('returns none when no games are selected', () => {
+    const res = evaluateBundleValue({ selectedCount: 0, bundleCostMinor: 45500, currency: 'TWD' });
+    assert.equal(res.verdict, 'none');
+  });
+
+  it('returns great when selected Steam value >= 2.2x bundle cost', () => {
+    const res = evaluateBundleValue({
+      selectedCount: 3,
+      pricedSelectedCount: 3,
+      selectedSteamMinor: 133400, // NT$ 1,334
+      bundleCostMinor: 45500, // NT$ 455
+      selectedAvgReview: 88,
+      currency: 'TWD',
+    });
+    assert.equal(res.verdict, 'great');
+    assert.equal(res.effectiveDiscountPct, 66);
+    assert.equal(res.warning, null);
+  });
+
+  it('returns good when selected Steam value is 1.35x - 2.19x bundle cost', () => {
+    const res = evaluateBundleValue({
+      selectedCount: 2,
+      pricedSelectedCount: 2,
+      selectedSteamMinor: 72000,
+      bundleCostMinor: 45500,
+      selectedAvgReview: 82,
+      currency: 'TWD',
+    });
+    assert.equal(res.verdict, 'good');
+  });
+
+  it('returns fair when savings are modest (1.0x - 1.34x)', () => {
+    const res = evaluateBundleValue({
+      selectedCount: 1,
+      pricedSelectedCount: 1,
+      selectedSteamMinor: 50000,
+      bundleCostMinor: 45500,
+      selectedAvgReview: 75,
+      currency: 'TWD',
+    });
+    assert.equal(res.verdict, 'fair');
+  });
+
+  it('returns poor when bundle costs more than buying selected games on Steam, with warnings', () => {
+    const res = evaluateBundleValue({
+      selectedCount: 1,
+      pricedSelectedCount: 1,
+      selectedOwnedCount: 1,
+      selectedSteamMinor: 30800,
+      bundleCostMinor: 45500,
+      selectedAvgReview: 55,
+      currency: 'TWD',
+    });
+    assert.equal(res.verdict, 'poor');
+    assert.ok(res.warning.includes('偏低'));
+    assert.ok(res.warning.includes('已擁有'));
+  });
+});

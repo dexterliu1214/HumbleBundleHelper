@@ -1,0 +1,697 @@
+/* Humble Bundle Steam Helper - Injected UI Styles */
+
+.hbsh-badge {
+  all: initial;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 6px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: linear-gradient(135deg, #1b2838 0%, #17212e 100%);
+  border: 1px solid rgba(102, 192, 244, 0.28);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.32);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Noto Sans TC", sans-serif;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #c7d5e0;
+  transition: border-color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+  position: relative;
+  z-index: 3;
+}
+
+.hbsh-badge:hover {
+  border-color: rgba(102, 192, 244, 0.72);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+.hbsh-badge.hbsh-layout-bundle-modern {
+  margin-top: 8px;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.hbsh-badge.hbsh-layout-store-detail {
+  max-width: 380px;
+  margin-top: 10px;
+  margin-bottom: 10px;
+  padding: 9px 12px;
+}
+
+.hbsh-badge.hbsh-state-owned {
+  border-color: rgba(92, 184, 92, 0.75);
+  background: linear-gradient(135deg, #172c26 0%, #16232b 100%);
+}
+
+.hbsh-badge.hbsh-state-wishlist {
+  border-color: rgba(102, 192, 244, 0.65);
+}
+
+.hbsh-badge.hbsh-state-notfound {
+  border-color: rgba(143, 152, 160, 0.28);
+  background: rgba(27, 40, 56, 0.82);
+}
+
+.hbsh-badge.hbsh-state-wanted {
+  border-color: rgba(250, 204, 21, 0.85);
+  box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.25), 0 4px 12px rgba(0, 0, 0, 0.42);
+}
+
+.hbsh-want-bar {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(199, 213, 224, 0.14);
+}
+
+.hbsh-want-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 3px 6px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #aebac6;
+  background: rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.hbsh-want-label:hover {
+  background: rgba(250, 204, 21, 0.14);
+  color: #fde047;
+}
+
+.hbsh-want-label.hbsh-want-checked {
+  background: rgba(250, 204, 21, 0.18);
+  color: #fde047;
+}
+
+.hbsh-want-input {
+  margin: 0;
+  width: 14px;
+  height: 14px;
+  accent-color: #facc15;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.hbsh-link {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: inherit !important;
+  text-decoration: none !important;
+  cursor: pointer;
+}
+
+.hbsh-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.hbsh-loading-row {
+  justify-content: flex-start;
+  color: #8f98a0;
+}
+
+.hbsh-loading-text {
+  font-size: 11.5px;
+  animation: hbsh-pulse 1.3s ease-in-out infinite;
+}
+
+.hbsh-steam-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: #66c0f4;
+}
+
+.hbsh-price-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.hbsh-price-main {
+  font-weight: 700;
+  font-size: 12.5px;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.hbsh-price-sale {
+  color: #a4d007;
+}
+
+.hbsh-price-free {
+  color: #66c0f4;
+}
+
+.hbsh-price-old {
+  font-size: 11px;
+  color: #8f98a0;
+  text-decoration: line-through;
+  white-space: nowrap;
+}
+
+.hbsh-discount {
+  display: inline-block;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: #4c6b22;
+  color: #beee11;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.hbsh-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.hbsh-pill-owned {
+  background: rgba(92, 184, 92, 0.22);
+  color: #7ee787;
+  border: 1px solid rgba(92, 184, 92, 0.55);
+}
+
+.hbsh-pill-wishlist {
+  background: rgba(102, 192, 244, 0.18);
+  color: #79d2ff;
+  border: 1px solid rgba(102, 192, 244, 0.48);
+}
+
+.hbsh-review {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hbsh-review-pct {
+  font-weight: 700;
+}
+
+.hbsh-review-count {
+  font-size: 10.5px;
+  opacity: 0.78;
+}
+
+.hbsh-review-overwhelming {
+  color: #66c0f4;
+}
+
+.hbsh-review-positive {
+  color: #8bc53f;
+}
+
+.hbsh-review-mixed {
+  color: #d9a05b;
+}
+
+.hbsh-review-negative {
+  color: #e06c65;
+}
+
+.hbsh-review-none {
+  color: #8f98a0;
+}
+
+.hbsh-external-arrow {
+  font-size: 11px;
+  color: #8f98a0;
+  flex-shrink: 0;
+  transition: transform 0.15s ease, color 0.15s ease;
+}
+
+.hbsh-badge:hover .hbsh-external-arrow {
+  color: #66c0f4;
+  transform: translate(1px, -1px);
+}
+
+.hbsh-muted {
+  color: #8f98a0;
+  font-size: 11.5px;
+}
+
+/* Subtle highlight & dimming for already-owned game cards */
+.hbsh-card-owned {
+  position: relative;
+  outline: 1.5px solid rgba(92, 184, 92, 0.65);
+  outline-offset: -1.5px;
+}
+
+.hbsh-card-owned img {
+  opacity: 0.56 !important;
+  transition: opacity 0.2s ease;
+}
+
+.hbsh-card-owned:hover img {
+  opacity: 0.95 !important;
+}
+
+.hbsh-card-wanted {
+  outline: 2px solid rgba(250, 204, 21, 0.85) !important;
+  outline-offset: -2px;
+}
+
+/* Floating Bundle Summary Bar */
+#hbsh-summary-bar {
+  all: initial;
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 2147483000;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Noto Sans TC", sans-serif;
+  color: #e5eef5;
+}
+
+#hbsh-summary-bar.hbsh-summary {
+  width: 345px;
+  max-width: calc(100vw - 24px);
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(17, 25, 36, 0.97);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(102, 192, 244, 0.4);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+}
+
+#hbsh-summary-bar.hbsh-summary-collapsed {
+  min-width: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+
+.hbsh-summary-toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 13px;
+  border-radius: 999px;
+  background: rgba(20, 30, 43, 0.96);
+  border: 1px solid rgba(102, 192, 244, 0.45);
+  color: #e5eef5;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.hbsh-summary-toggle-pill:hover {
+  border-color: #66c0f4;
+  transform: translateY(-1px);
+}
+
+.hbsh-summary-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(199, 213, 224, 0.14);
+}
+
+.hbsh-summary-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.hbsh-summary-progress {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(102, 192, 244, 0.16);
+  color: #66c0f4;
+}
+
+.hbsh-summary-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hbsh-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid rgba(199, 213, 224, 0.2);
+  background: rgba(255, 255, 255, 0.05);
+  color: #c7d5e0;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.hbsh-icon-btn:hover {
+  background: rgba(102, 192, 244, 0.22);
+  color: #ffffff;
+}
+
+.hbsh-spinning {
+  animation: hbsh-spin 0.8s linear infinite;
+}
+
+.hbsh-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+
+.hbsh-summary-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px 8px;
+}
+
+.hbsh-stat-sep {
+  color: #6b7680;
+  font-weight: 400;
+  margin: 0 1px;
+}
+
+.hbsh-calc-section {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(199, 213, 224, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hbsh-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.hbsh-chip-btn {
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(199, 213, 224, 0.22);
+  background: rgba(255, 255, 255, 0.06);
+  color: #dce6f0;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.hbsh-chip-btn:hover {
+  background: rgba(102, 192, 244, 0.2);
+  border-color: rgba(102, 192, 244, 0.55);
+  color: #ffffff;
+}
+
+.hbsh-chip-wishlist {
+  border-color: rgba(102, 192, 244, 0.42);
+  color: #79d2ff;
+}
+
+.hbsh-chip-clear {
+  border-color: rgba(224, 108, 101, 0.4);
+  color: #f0958f;
+}
+
+.hbsh-price-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hbsh-price-label {
+  font-size: 11.5px;
+  color: #aebac6;
+  white-space: nowrap;
+}
+
+.hbsh-price-origin {
+  color: #7c8995;
+  font-size: 11px;
+}
+
+.hbsh-price-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: #0d141d;
+  border: 1px solid rgba(199, 213, 224, 0.24);
+  border-radius: 6px;
+  padding: 3px 6px;
+}
+
+.hbsh-price-input-wrap:focus-within {
+  border-color: #66c0f4;
+}
+
+.hbsh-price-prefix {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #8f98a0;
+}
+
+.hbsh-price-input {
+  width: 72px;
+  border: none;
+  background: transparent;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  outline: none;
+  text-align: right;
+  appearance: textfield;
+}
+
+.hbsh-price-input::-webkit-outer-spin-button,
+.hbsh-price-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.hbsh-reset-price-btn {
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(102, 192, 244, 0.4);
+  background: rgba(102, 192, 244, 0.16);
+  color: #79d2ff;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hbsh-selected-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: #c7d5e0;
+  margin-bottom: 6px;
+}
+
+.hbsh-selected-line strong {
+  color: #ffffff;
+}
+
+.hbsh-verdict {
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(199, 213, 224, 0.16);
+  background: rgba(255, 255, 255, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hbsh-verdict-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.hbsh-verdict-headline {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.hbsh-verdict-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.hbsh-vtag {
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(0, 0, 0, 0.28);
+  color: inherit;
+}
+
+.hbsh-verdict-reason {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #d6e2ec;
+}
+
+.hbsh-verdict-warning {
+  font-size: 11px;
+  color: #f6c453;
+  margin-top: 1px;
+}
+
+.hbsh-verdict-great {
+  background: rgba(46, 160, 67, 0.18);
+  border-color: rgba(74, 222, 128, 0.55);
+  color: #86efac;
+}
+
+.hbsh-verdict-great .hbsh-verdict-headline {
+  color: #86efac;
+}
+
+.hbsh-verdict-good {
+  background: rgba(14, 165, 233, 0.16);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #7dd3fc;
+}
+
+.hbsh-verdict-good .hbsh-verdict-headline {
+  color: #7dd3fc;
+}
+
+.hbsh-verdict-fair {
+  background: rgba(245, 158, 11, 0.15);
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fcd34d;
+}
+
+.hbsh-verdict-fair .hbsh-verdict-headline {
+  color: #fcd34d;
+}
+
+.hbsh-verdict-poor {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(248, 113, 113, 0.5);
+  color: #fca5a5;
+}
+
+.hbsh-verdict-poor .hbsh-verdict-headline {
+  color: #fca5a5;
+}
+
+.hbsh-pill-verdict-great {
+  background: rgba(46, 160, 67, 0.24);
+  color: #86efac;
+}
+
+.hbsh-pill-verdict-good {
+  background: rgba(14, 165, 233, 0.24);
+  color: #7dd3fc;
+}
+
+.hbsh-pill-verdict-fair {
+  background: rgba(245, 158, 11, 0.24);
+  color: #fcd34d;
+}
+
+.hbsh-pill-verdict-poor {
+  background: rgba(239, 68, 68, 0.24);
+  color: #fca5a5;
+}
+
+.hbsh-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hbsh-stat-login {
+  grid-column: span 2;
+}
+
+.hbsh-stat-label {
+  font-size: 11px;
+  color: #8f98a0;
+}
+
+.hbsh-stat-val {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.hbsh-text-owned {
+  color: #7ee787;
+}
+
+.hbsh-text-wishlist {
+  color: #79d2ff;
+}
+
+.hbsh-login-link {
+  font-size: 12px;
+  font-weight: 600;
+  color: #66c0f4 !important;
+  text-decoration: none;
+}
+
+.hbsh-login-link:hover {
+  text-decoration: underline !important;
+}
+
+@keyframes hbsh-pulse {
+  0%, 100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes hbsh-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
