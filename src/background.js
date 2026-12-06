@@ -5,6 +5,7 @@ import {
   SELECTORS_REMOTE_URL,
   buildEpicTitleIndex,
   buildSearchQueries,
+  detectDefaultCountryCode,
   formatHistogramReviews,
   formatHistoricalLow,
   formatMetacritic,
@@ -20,7 +21,7 @@ import {
   validateAndMergeSelectorConfig,
 } from './shared.js';
 
-const GAME_CACHE_PREFIX = 'hbsh_game_v7:';
+const GAME_CACHE_PREFIX = 'hbsh_game_v8:';
 const LEGACY_CACHE_PREFIXES = [
   'hbsh_game:',
   'hbsh_game_v2:',
@@ -28,6 +29,7 @@ const LEGACY_CACHE_PREFIXES = [
   'hbsh_game_v4:',
   'hbsh_game_v5:',
   'hbsh_game_v6:',
+  'hbsh_game_v7:',
 ];
 const USERDATA_CACHE_KEY = 'hbsh_steam_userdata';
 const EPIC_LIBRARY_CACHE_KEY = 'hbsh_epic_library';
@@ -157,13 +159,23 @@ async function getExchangeRates() {
   return inFlightRates;
 }
 
+function getBrowserLocale() {
+  try {
+    return chrome.i18n?.getUILanguage?.() || navigator.language || 'en';
+  } catch {
+    return 'en';
+  }
+}
+
 async function getSettings() {
+  const defaultCountry = detectDefaultCountryCode(getBrowserLocale());
+  const baseDefaults = { ...DEFAULT_SETTINGS, countryCode: defaultCountry };
   try {
     const result = await chrome.storage.sync.get(SETTINGS_KEY);
-    return { ...DEFAULT_SETTINGS, ...(result[SETTINGS_KEY] || {}) };
+    return { ...baseDefaults, ...(result[SETTINGS_KEY] || {}) };
   } catch {
     const result = await chrome.storage.local.get(SETTINGS_KEY);
-    return { ...DEFAULT_SETTINGS, ...(result[SETTINGS_KEY] || {}) };
+    return { ...baseDefaults, ...(result[SETTINGS_KEY] || {}) };
   }
 }
 

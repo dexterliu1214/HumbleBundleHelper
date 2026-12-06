@@ -1,6 +1,8 @@
 # Humble Bundle Steam Helper
 
-一個開源、免費、免打包（Manifest V3）的 Chrome 擴充功能。在瀏覽 **Humble Bundle** 時直接將 **Steam 價格、好評率、Steam / Epic Games 擁有狀態** 整合進每張遊戲卡片，並提供 **勾選想玩的遊戲 → 即時判斷買包是否划算** 的互動計算面板。
+> 🌐 **繁體中文** | [English](README.en.md) | [☕ 請作者喝杯咖啡 (Portaly)](https://portaly.cc/cloudsky)
+
+一個開源、免費、免打包（Manifest V3）的 Chrome 擴充功能（支援**繁體中文 / English 自動偵測與一鍵切換**）。在瀏覽 **Humble Bundle** 時直接將 **Steam 現價、歷史低價、好評率、Metacritic 評分、Steam / Epic Games 擁有狀態** 整合進每張遊戲卡片，並提供 **可任意拖曳的買包划算度分析面板**。
 
 ---
 
@@ -19,8 +21,8 @@
 - **Steam（免設定自動偵測）**：只要在同一個瀏覽器登入過 Steam 商店，即可自動同步已擁有遊戲與願望清單；也支援在 Popup 進階區改填 **Steam Web API Key + SteamID64**。
 - **Epic Games（避免重複買到限免遊戲）**：在 Popup 點擊 **「同步 Epic 遊戲庫」**，自動分頁讀取瀏覽器已登入 Epic 帳號的領取與購買紀錄（最多掃描 250 頁 / 2,500 筆，自動排除已退款訂單）。Popup 內亦提供**清單關鍵字搜尋框**與**手動貼上清單**備援。
 
-### 3. 勾選想要遊戲 & 買包划算度分析
-- 右下角浮動面板自動彙總全包 Steam 總價值、平均好評率與已擁有數量。
+### 3. 勾選想要遊戲 & 可拖曳買包划算度分析面板
+- 右下角浮動面板自動彙總全包 Steam 總價值、平均好評率與已擁有數量，並支援**按住標題列任意拖曳**到畫面任一角落（位置自動記憶）與一鍵收合。
 - 支援一鍵快捷選取：**全選未擁有**（同時排除 Steam 與 Epic 已擁有遊戲）、**選願望清單**、**清除**。
 - **自動偵測 Humble Bundle 檔位價格**：切換不同購買檔位時即時重算，並依即時匯率換算成你的 Steam 幣別（亦支援手動修改金額）。
 - **四級購買建議（同時比對 Steam 現價與 Steam 史低總價）**：
@@ -72,7 +74,7 @@ git clone https://github.com/dexterliu1214/HumbleBundleHelper.git
 
 1. **同步 Steam 已擁有遊戲**：在同一個瀏覽器登入 [Steam 商店](https://store.steampowered.com/login/)，點開擴充功能圖示按「重新同步遊戲庫」（或改用 Steam Web API Key + SteamID64）。
 2. **同步 Epic Games 已擁有遊戲**：先點「開啟 Epic 交易頁」確認已登入 [Epic 帳號](https://www.epicgames.com/account/transactions)，再回到擴充功能 Popup 點「同步 Epic 遊戲庫」。
-3. **切換幣別與顯示偏好**：在 Popup 可切換 Steam 地區幣別（預設台灣 `NT$`）、開關「淡化已擁有封面」與「右下角總覽統計列」。
+3. **切換語言、幣別與顯示偏好**：在 Popup 可切換介面語言（自動偵測 / 繁體中文 / English）、Steam 地區幣別（依瀏覽器語系自動預設，支援 9 種地區）、開關「淡化已擁有封面」與「右下角總覽統計列」。
 
 ---
 
@@ -117,3 +119,13 @@ npm run package
 
 - 所有查詢、偏好設定與 Steam / Epic 遊戲庫快取皆**僅儲存在你的瀏覽器本機**，無任何後端追蹤伺服器，詳見 [PRIVACY.md](PRIVACY.md)。
 - 本專案採用 [MIT License](LICENSE) 開源釋出。
+
+<a id="support"></a>
+
+## ☕ 支持這個專案 / Support
+
+這個擴充功能完全免費、無廣告、無追蹤。如果它幫你省下了買包踩雷或重複購買的錢，歡迎用以下方式支持作者持續維護：
+
+- ☕ **[透過 Portaly 請作者喝杯咖啡](https://portaly.cc/cloudsky)**（支援 LINE Pay / 信用卡 / 超商 / ATM）
+- ⭐ 在本專案右上角按一顆 **GitHub Star**，並分享給身邊常買 Humble Bundle 的朋友
+- 🐛 遇到 Humble 改版或配對異常時，歡迎到 [Issues](https://github.com/dexterliu1214/HumbleBundleHelper/issues) 回報

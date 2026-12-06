@@ -17,10 +17,10 @@
         </div>
         <div>
           <h1>HB Steam Helper</h1>
-          <p class="subtitle">價格・好評率・遊戲庫比對</p>
+          <p class="subtitle" data-i18n="subtitle">價格・史低・好評・雙平台比對</p>
         </div>
       </div>
-      <label class="switch" title="啟用或停用擴充功能">
+      <label class="switch" data-i18n-title="enableSwitchTitle" title="啟用或停用擴充功能">
         <input type="checkbox" id="enabledToggle" />
         <span class="slider"></span>
       </label>
@@ -29,83 +29,94 @@
     <!-- Steam Library Status -->
     <section class="card">
       <div class="card-title-row">
-        <h2>Steam 擁有遊戲同步</h2>
-        <span id="steamStatusBadge" class="status-badge status-neutral">檢查中...</span>
+        <h2 data-i18n="steamSyncTitle">Steam 擁有遊戲同步</h2>
+        <span id="steamStatusBadge" class="status-badge status-neutral" data-i18n="checking">檢查中...</span>
       </div>
-      <p id="steamStatusDetail" class="hint">正在讀取 Steam 帳號狀態...</p>
+      <p id="steamStatusDetail" class="hint" data-i18n="loadingSteamStatus">正在讀取 Steam 帳號狀態...</p>
       <div class="btn-row">
-        <button id="syncSteamBtn" class="btn btn-primary" type="button">重新同步遊戲庫</button>
-        <a id="steamLoginBtn" class="btn btn-secondary" href="https://store.steampowered.com/login/" target="_blank" rel="noopener noreferrer">
+        <button id="syncSteamBtn" class="btn btn-primary" type="button" data-i18n="syncSteamBtn">重新同步遊戲庫</button>
+        <a id="steamLoginBtn" class="btn btn-secondary" href="https://store.steampowered.com/login/" target="_blank" rel="noopener noreferrer" data-i18n="steamLoginBtn">
           前往 Steam 登入 ↗
         </a>
       </div>
 
       <details class="advanced-box">
-        <summary>進階：使用 Steam Web API（選用）</summary>
-        <p class="hint">
+        <summary data-i18n="steamApiSummary">進階：使用 Steam Web API（選用）</summary>
+        <p class="hint" data-i18n="steamApiHint">
           預設會自動讀取瀏覽器已登入的 Steam 帳號；若未登入 Steam 網頁版，可改填 API Key 與 SteamID64。
         </p>
         <label class="field">
           <span>Steam Web API Key</span>
-          <input id="steamApiKey" type="password" placeholder="選填，可從 steamcommunity.com/dev/apikey 取得" />
+          <input id="steamApiKey" type="password" data-i18n-placeholder="steamApiKeyPlaceholder" placeholder="選填，可從 steamcommunity.com/dev/apikey 取得" />
         </label>
         <label class="field">
-          <span>SteamID64（17 位數字）</span>
-          <input id="steamId64" type="text" placeholder="例如 76561198000000000" />
+          <span data-i18n="steamIdLabel">SteamID64（17 位數字）</span>
+          <input id="steamId64" type="text" data-i18n-placeholder="steamIdPlaceholder" placeholder="例如 76561198000000000" />
         </label>
-        <button id="saveApiBtn" class="btn btn-secondary full-width" type="button">儲存並同步</button>
+        <button id="saveApiBtn" class="btn btn-secondary full-width" type="button" data-i18n="saveAndSyncBtn">儲存並同步</button>
       </details>
     </section>
 
     <!-- Epic Games Library Status -->
     <section class="card">
       <div class="card-title-row">
-        <h2>Epic Games 擁有遊戲同步</h2>
-        <span id="epicStatusBadge" class="status-badge status-neutral">未同步</span>
+        <h2 data-i18n="epicSyncTitle">Epic Games 擁有遊戲同步</h2>
+        <span id="epicStatusBadge" class="status-badge status-neutral" data-i18n="notSynced">未同步</span>
       </div>
-      <p id="epicStatusDetail" class="hint">可同步 Epic 帳號領取/購買紀錄，避免重複買到已在 Epic 免費領過的遊戲。</p>
+      <p id="epicStatusDetail" class="hint" data-i18n="epicDefaultHint">可同步 Epic 帳號領取/購買紀錄，避免重複買到已在 Epic 免費領過的遊戲。</p>
       <div class="btn-row">
-        <button id="syncEpicBtn" class="btn btn-epic" type="button">同步 Epic 遊戲庫</button>
-        <a id="epicLoginBtn" class="btn btn-secondary" href="https://www.epicgames.com/account/transactions" target="_blank" rel="noopener noreferrer">
+        <button id="syncEpicBtn" class="btn btn-epic" type="button" data-i18n="syncEpicBtn">同步 Epic 遊戲庫</button>
+        <a id="epicLoginBtn" class="btn btn-secondary" href="https://www.epicgames.com/account/transactions" target="_blank" rel="noopener noreferrer" data-i18n="epicLoginBtn">
           開啟 Epic 交易頁 ↗
         </a>
       </div>
 
       <details class="advanced-box">
-        <summary>查看 / 手動匯入 Epic 清單</summary>
+        <summary data-i18n="epicAdvancedSummary">查看 / 手動匯入 Epic 清單</summary>
         <label class="field">
-          <span>快速檢查某款遊戲是否已在同步清單中</span>
-          <input id="epicSearchInput" type="text" placeholder="輸入關鍵字，例如 A Short Hike" />
+          <span data-i18n="epicSearchLabel">快速檢查某款遊戲是否已在同步清單中</span>
+          <input id="epicSearchInput" type="text" data-i18n-placeholder="epicSearchPlaceholder" placeholder="輸入關鍵字，例如 A Short Hike" />
         </label>
         <div id="epicSearchResult" class="hint"></div>
-        <p class="hint" style="margin-top: 4px;">
+        <p class="hint" style="margin-top: 4px;" data-i18n="epicManualHint">
           手動補充清單（每行一款英文遊戲名，會與自動同步合併）：
         </p>
-        <textarea id="epicManualInput" class="textarea" rows="3" placeholder="例如：&#10;A Short Hike&#10;Control&#10;Borderlands 3"></textarea>
+        <textarea id="epicManualInput" class="textarea" rows="3" placeholder="A Short Hike&#10;Control&#10;Borderlands 3"></textarea>
         <div class="btn-row">
-          <button id="saveEpicManualBtn" class="btn btn-secondary" type="button">儲存手動清單</button>
-          <button id="clearEpicBtn" class="btn btn-ghost" type="button">清除 Epic 資料</button>
+          <button id="saveEpicManualBtn" class="btn btn-secondary" type="button" data-i18n="saveManualBtn">儲存手動清單</button>
+          <button id="clearEpicBtn" class="btn btn-ghost" type="button" data-i18n="clearEpicBtn">清除 Epic 資料</button>
         </div>
       </details>
     </section>
 
     <!-- Display & Region Settings -->
     <section class="card">
-      <h2>顯示與地區設定</h2>
+      <h2 data-i18n="displaySettingsTitle">顯示與地區設定</h2>
 
-      <label class="field">
-        <span>Steam 商店地區 / 幣別</span>
-        <select id="countrySelect"></select>
-      </label>
+      <div class="field-grid-2">
+        <label class="field">
+          <span data-i18n="regionLabel">Steam 商店地區</span>
+          <select id="countrySelect"></select>
+        </label>
+
+        <label class="field">
+          <span data-i18n="languageLabel">介面語言</span>
+          <select id="languageSelect">
+            <option value="auto" data-i18n="langAuto">自動 (Auto)</option>
+            <option value="zh-TW">繁體中文</option>
+            <option value="en">English</option>
+          </select>
+        </label>
+      </div>
 
       <label class="checkbox-row">
         <input type="checkbox" id="dimOwnedToggle" />
-        <span>淡化 Steam 已擁有的遊戲卡片封面</span>
+        <span data-i18n="dimOwnedLabel">淡化已擁有的遊戲卡片封面</span>
       </label>
 
       <label class="checkbox-row">
         <input type="checkbox" id="showSummaryToggle" />
-        <span>在 Bundle 頁面顯示右下角總覽統計列</span>
+        <span data-i18n="showSummaryLabel">顯示浮動划算度分析面板</span>
       </label>
     </section>
 
@@ -113,25 +124,32 @@
     <section class="card compact-card">
       <div class="cache-row">
         <div>
-          <div class="cache-title">遊戲價格快取</div>
-          <div id="cacheStats" class="hint">讀取中...</div>
+          <div class="cache-title" data-i18n="cacheTitle">遊戲價格快取</div>
+          <div id="cacheStats" class="hint" data-i18n="loading">讀取中...</div>
         </div>
-        <button id="clearCacheBtn" class="btn btn-ghost" type="button">清除快取</button>
+        <button id="clearCacheBtn" class="btn btn-ghost" type="button" data-i18n="clearCacheBtn">清除快取</button>
       </div>
-      <div class="cache-row" style="padding-top: 8px; border-top: 1px solid rgba(199, 213, 224, 0.1);">
+      <div class="cache-row divider-top">
         <div>
-          <div class="cache-title">頁面解析規則（免更新熱修復）</div>
-          <div id="selectorsMeta" class="hint">讀取中...</div>
+          <div class="cache-title" data-i18n="rulesTitle">頁面解析規則（免更新熱修復）</div>
+          <div id="selectorsMeta" class="hint" data-i18n="loading">讀取中...</div>
         </div>
-        <button id="refreshSelectorsBtn" class="btn btn-ghost" type="button">更新規則</button>
-      </div>
-      <div class="hint" style="text-align: center; padding-top: 2px;">
-        Humble 改版抓不到卡片？
-        <a href="https://github.com/dexterliu1214/HumbleBundleHelper/issues/new" target="_blank" rel="noopener noreferrer" style="color: #66c0f4; text-decoration: none;">
-          前往 GitHub 回報問題 ↗
-        </a>
+        <button id="refreshSelectorsBtn" class="btn btn-ghost" type="button" data-i18n="refreshRulesBtn">更新規則</button>
       </div>
     </section>
+
+    <!-- Subtle Support & Links Footer -->
+    <footer class="support-footer">
+      <a class="support-btn" href="https://portaly.cc/cloudsky" target="_blank" rel="noopener noreferrer" data-i18n="supportBtn">
+        ☕ 支持開發
+      </a>
+      <a class="footer-link" href="https://github.com/dexterliu1214/HumbleBundleHelper" target="_blank" rel="noopener noreferrer">
+        ★ GitHub
+      </a>
+      <a class="footer-link" href="https://github.com/dexterliu1214/HumbleBundleHelper/issues/new" target="_blank" rel="noopener noreferrer" data-i18n="reportIssueBtn">
+        回報問題 ↗
+      </a>
+    </footer>
 
     <div id="toast" class="toast" aria-live="polite"></div>
   </div>

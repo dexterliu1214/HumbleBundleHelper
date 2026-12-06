@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Humble Bundle Steam Helper",
-  "version": "1.3.1",
-  "description": "在 Humble Bundle 顯示 Steam 現價、史低價、好評率、Metacritic、Steam/Epic 擁有狀態，並與史低比較判斷是否划算。",
+  "version": "1.4.0",
+  "description": "Show Steam prices, historical lows, reviews, Metacritic, Steam/Epic ownership & bundle value on Humble Bundle.",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",

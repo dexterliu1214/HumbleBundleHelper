@@ -5,6 +5,7 @@
 
 export const DEFAULT_SETTINGS = {
   enabled: true,
+  language: 'auto', // 'auto' | 'zh-TW' | 'en'
   countryCode: 'TW',
   dimOwned: true,
   showSummaryBar: true,
@@ -13,16 +14,37 @@ export const DEFAULT_SETTINGS = {
   cacheTtlHours: 6,
 };
 
+export function resolveLanguage(settingLang = 'auto', browserLocale = '') {
+  if (settingLang === 'zh-TW' || settingLang === 'en') {
+    return settingLang;
+  }
+  const loc = String(browserLocale || '').toLowerCase();
+  return loc.startsWith('zh') ? 'zh-TW' : 'en';
+}
+
+export function detectDefaultCountryCode(browserLocale = '') {
+  const loc = String(browserLocale || '').toLowerCase();
+  if (loc.startsWith('zh-hk') || loc.startsWith('zh-mo')) return 'HK';
+  if (loc.startsWith('zh-cn') || loc.startsWith('zh-sg')) return 'CN';
+  if (loc.startsWith('zh')) return 'TW';
+  if (loc.startsWith('ja')) return 'JP';
+  if (loc === 'en-gb') return 'GB';
+  if (loc === 'en-ca' || loc === 'fr-ca') return 'CA';
+  if (loc === 'en-au') return 'AU';
+  if (/^(de|fr|es|it|nl|pt|pl|fi|sv|da|cs|el|hu|ro)\b/.test(loc)) return 'DE';
+  return 'US';
+}
+
 export const SUPPORTED_REGIONS = [
-  { code: 'TW', label: '台灣 (TWD / NT$)', currency: 'TWD', symbol: 'NT$' },
-  { code: 'US', label: '美國 (USD / $)', currency: 'USD', symbol: '$' },
-  { code: 'HK', label: '香港 (HKD / HK$)', currency: 'HKD', symbol: 'HK$' },
-  { code: 'JP', label: '日本 (JPY / ¥)', currency: 'JPY', symbol: '¥' },
-  { code: 'CN', label: '中國 (CNY / ¥)', currency: 'CNY', symbol: '¥' },
-  { code: 'GB', label: '英國 (GBP / £)', currency: 'GBP', symbol: '£' },
-  { code: 'DE', label: '歐盟 (EUR / €)', currency: 'EUR', symbol: '€' },
-  { code: 'CA', label: '加拿大 (CAD / CDN$)', currency: 'CAD', symbol: 'CDN$' },
-  { code: 'AU', label: '澳洲 (AUD / A$)', currency: 'AUD', symbol: 'A$' },
+  { code: 'TW', label: '台灣 (TWD / NT$)', labelEn: 'Taiwan (TWD / NT$)', currency: 'TWD', symbol: 'NT$' },
+  { code: 'US', label: '美國 (USD / $)', labelEn: 'United States (USD / $)', currency: 'USD', symbol: '$' },
+  { code: 'HK', label: '香港 (HKD / HK$)', labelEn: 'Hong Kong (HKD / HK$)', currency: 'HKD', symbol: 'HK$' },
+  { code: 'JP', label: '日本 (JPY / ¥)', labelEn: 'Japan (JPY / ¥)', currency: 'JPY', symbol: '¥' },
+  { code: 'CN', label: '中國 (CNY / ¥)', labelEn: 'China (CNY / ¥)', currency: 'CNY', symbol: '¥' },
+  { code: 'GB', label: '英國 (GBP / £)', labelEn: 'United Kingdom (GBP / £)', currency: 'GBP', symbol: '£' },
+  { code: 'DE', label: '歐盟 (EUR / €)', labelEn: 'Eurozone (EUR / €)', currency: 'EUR', symbol: '€' },
+  { code: 'CA', label: '加拿大 (CAD / CDN$)', labelEn: 'Canada (CAD / CDN$)', currency: 'CAD', symbol: 'CDN$' },
+  { code: 'AU', label: '澳洲 (AUD / A$)', labelEn: 'Australia (AUD / A$)', currency: 'AUD', symbol: 'A$' },
 ];
 
 const ZERO_DECIMAL_CURRENCIES = new Set(['JPY', 'KRW', 'VND']);
@@ -63,6 +85,10 @@ const REVIEW_DESC_ZH_MAP = {
   'Very Negative': '極度負評',
   'Overwhelmingly Negative': '壓倒性負評',
 };
+
+const REVIEW_DESC_EN_MAP = Object.fromEntries(
+  Object.entries(REVIEW_DESC_ZH_MAP).map(([en, zh]) => [zh, en])
+);
 
 /**
  * Determine whether a Humble item title is clearly a coupon / non-game perk.
@@ -617,6 +643,8 @@ export function formatReviewSummary(querySummary) {
   if (!labelZh) {
     if (totalReviews < 10) {
       labelZh = `${totalReviews} 篇評論`;
+    } else if (percent >= 95 && totalReviews >= 500) {
+      labelZh = '壓倒性好評';
     } else if (percent >= 80) {
       labelZh = '極度好評';
     } else if (percent >= 70) {
@@ -625,6 +653,23 @@ export function formatReviewSummary(querySummary) {
       labelZh = '褒貶不一';
     } else {
       labelZh = '大多負評';
+    }
+  }
+
+  let labelEn = REVIEW_DESC_ZH_MAP[descEn] ? descEn : REVIEW_DESC_EN_MAP[labelZh];
+  if (!labelEn) {
+    if (totalReviews < 10) {
+      labelEn = `${totalReviews} reviews`;
+    } else if (percent >= 95 && totalReviews >= 500) {
+      labelEn = 'Overwhelmingly Positive';
+    } else if (percent >= 80) {
+      labelEn = 'Very Positive';
+    } else if (percent >= 70) {
+      labelEn = 'Mostly Positive';
+    } else if (percent >= 40) {
+      labelEn = 'Mixed';
+    } else {
+      labelEn = 'Mostly Negative';
     }
   }
 
@@ -648,7 +693,7 @@ export function formatReviewSummary(querySummary) {
     totalPositive,
     totalNegative,
     labelZh,
-    labelEn: descEn,
+    labelEn,
     compactCount: formatCompactCount(totalReviews),
     tier,
   };
@@ -692,6 +737,22 @@ export function formatStoreBrowseReviews(reviewsObj) {
               ? '褒貶不一'
               : '大多負評');
 
+  const labelEn =
+    REVIEW_DESC_EN_MAP[rawLabel] ||
+    REVIEW_DESC_EN_MAP[labelZh] ||
+    (REVIEW_DESC_ZH_MAP[rawLabel] ? rawLabel : null) ||
+    (totalReviews < 10
+      ? `${totalReviews} reviews`
+      : percent >= 95 && totalReviews >= 500
+        ? 'Overwhelmingly Positive'
+        : percent >= 80
+          ? 'Very Positive'
+          : percent >= 70
+            ? 'Mostly Positive'
+            : percent >= 40
+              ? 'Mixed'
+              : 'Mostly Negative');
+
   let tier = 'none';
   if (totalReviews < 10) {
     tier = percent >= 70 ? 'positive' : percent >= 40 ? 'mixed' : 'negative';
@@ -712,7 +773,7 @@ export function formatStoreBrowseReviews(reviewsObj) {
     totalPositive,
     totalNegative,
     labelZh,
-    labelEn: rawLabel,
+    labelEn,
     compactCount: formatCompactCount(totalReviews),
     tier,
   };

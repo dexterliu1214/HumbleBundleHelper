@@ -7,6 +7,7 @@ import {
   buildEpicTitleIndex,
   buildSearchQueries,
   convertCurrency,
+  detectDefaultCountryCode,
   evaluateBundleValue,
   extractEpicTitleKeys,
   extractSteamAppIdFromUrl,
@@ -24,6 +25,7 @@ import {
   parsePriceText,
   parseSteamSearchResultsHtml,
   pickBestSteamMatch,
+  resolveLanguage,
   validateAndMergeSelectorConfig,
 } from '../src/shared.js';
 
@@ -507,5 +509,49 @@ describe('Epic Games ownership matching', () => {
       false
     );
     assert.equal(extractEpicTitleKeys('Control Ultimate Edition').includes('control'), true);
+  });
+});
+
+describe('i18n language & region defaults', () => {
+  it('resolves language preference from explicit setting or browser locale', () => {
+    assert.equal(resolveLanguage('en', 'zh-TW'), 'en');
+    assert.equal(resolveLanguage('zh-TW', 'en-US'), 'zh-TW');
+    assert.equal(resolveLanguage('auto', 'zh-TW'), 'zh-TW');
+    assert.equal(resolveLanguage('auto', 'zh-HK'), 'zh-TW');
+    assert.equal(resolveLanguage('auto', 'en-US'), 'en');
+    assert.equal(resolveLanguage('auto', 'ja-JP'), 'en');
+  });
+
+  it('detects smart default Steam country code from browser locale', () => {
+    assert.equal(detectDefaultCountryCode('zh-TW'), 'TW');
+    assert.equal(detectDefaultCountryCode('zh-HK'), 'HK');
+    assert.equal(detectDefaultCountryCode('zh-CN'), 'CN');
+    assert.equal(detectDefaultCountryCode('en-US'), 'US');
+    assert.equal(detectDefaultCountryCode('en-GB'), 'GB');
+    assert.equal(detectDefaultCountryCode('ja-JP'), 'JP');
+    assert.equal(detectDefaultCountryCode('de-DE'), 'DE');
+    assert.equal(detectDefaultCountryCode(''), 'US');
+  });
+
+  it('populates both labelZh and labelEn for Steam review summaries', () => {
+    const rev1 = formatReviewSummary({
+      review_score_desc: 'Overwhelmingly Positive',
+      total_positive: 970,
+      total_negative: 30,
+      total_reviews: 1000,
+    });
+    assert.equal(rev1.labelZh, '壓倒性好評');
+    assert.equal(rev1.labelEn, 'Overwhelmingly Positive');
+
+    const rev2 = formatStoreBrowseReviews({
+      summary_filtered: {
+        review_count: 3740,
+        percent_positive: 85,
+        review_score: 8,
+        review_score_label: '極度好評',
+      },
+    });
+    assert.equal(rev2.labelZh, '極度好評');
+    assert.equal(rev2.labelEn, 'Very Positive');
   });
 });
