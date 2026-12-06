@@ -1,32 +1,62 @@
 # Humble Bundle Steam Helper
 
-一個開源、免費、免打包（Manifest V3）的 Chrome 擴充功能，在瀏覽 **Humble Bundle** 頁面時自動顯示每款遊戲的 **Steam 即時價格、好評率、是否已擁有**，並讓你**勾選真正想玩的遊戲，自動判斷買這個包到底划不划算**！
+一個開源、免費、免打包（Manifest V3）的 Chrome 擴充功能。在瀏覽 **Humble Bundle** 時直接將 **Steam 價格、好評率、Steam / Epic Games 擁有狀態** 整合進每張遊戲卡片，並提供 **勾選想玩的遊戲 → 即時判斷買包是否划算** 的互動計算面板。
 
-## 功能特色
+---
 
-- **Steam 即時價格與折扣**：顯示各款遊戲目前的 Steam 售價、原價與折扣百分比（支援切換台灣 `NT$`、美國 `USD`、香港 `HKD`、日本 `JPY`、歐盟 `EUR` 等多地區幣別）。
-- **Steam 好評率與評論數**：顯示好評百分比、繁中評等標籤（壓倒性好評、極度好評、褒貶不一等）與總評論數，滑鼠移上去可看詳細正負評數，點擊直達 Steam 商店頁。
-- **自動偵測 Steam 與 Epic Games 是否已擁有 / 願望清單**：
-  - **Steam**：只要在同一個 Chrome 瀏覽器登入過 Steam 商店，自動標示 `✓ 已擁有`（並淡化封面方便快速掃描）與 `★ 願望清單`；也支援選用 **Steam Web API Key + SteamID64**。
-  - **Epic Games**：在 Popup 點擊「同步 Epic 遊戲庫」即可讀取你瀏覽器已登入 Epic 帳號的領取/購買紀錄（也支援手動貼上清單），已領過的遊戲會顯示紫色 `✓ Epic 已有`（或雙平台 `✓ Steam+Epic`），避免重複花錢買到以前在 Epic 免費領過的遊戲！
-- **勾選想要遊戲 & 買包划算度分析**：
-  - 每張遊戲卡片下方皆可勾選「想要」，並提供「全選未擁有 / 選願望清單 / 清除」快捷鈕。
-  - 自動偵測目前選擇的 Humble Bundle 檔位價格並依匯率換算成你的 Steam 幣別（也可手動微調金額），即時給出四級購買建議（🔥 超級划算 / ✅ 值得入手 / 🤔 普通可等特價 / ❌ 不划算單買更省）。
-- **支援頁面**：Humble Game Bundles（含新版 Next.js 頁面與舊版）、Humble Choice、Humble Store。
-- **抗改版自動熱修復**：內建結構啟發式備援，並每 24 小時自動同步本專案的 [`selectors.json`](selectors.json) 選擇器規則（純 JSON、不含程式碼），若 Humble 改版無需重新下載 ZIP 即可熱修復，同時搭配 GitHub Actions 每日自動巡檢。
-- **隱私友善**：無任何後端追蹤伺服器，所有查詢與快取僅在瀏覽器本機執行（詳見 [PRIVACY.md](PRIVACY.md)）。
+## 功能亮點
+
+### 1. 卡片內嵌四角資訊（零額外高度，不擋原生排版）
+- **卡片右上角**：Steam 好評率、繁中評等標籤（壓倒性好評 / 極度好評 / 褒貶不一等）與評論總數，點擊直達 Steam 商店頁面。
+- **卡片左下角**：「想要」勾選框（自動避開 Humble 原生左上角評價 / 獎項標籤，勾選不誤開彈窗）。
+- **卡片右下角（緊貼 `MSRP` 下方）**：
+  - **Steam 即時價格與折扣**（支援切換台灣 `NT$`、美國 `USD`、香港 `HKD`、日本 `JPY`、歐盟 `EUR` 等 9 種地區幣別）。
+  - **雙平台擁有標籤**：綠色 `✓ Steam`、紫色 `✓ Epic 已有`、雙平台 `✓ Steam+Epic`，以及藍色 `★ 願望清單`。
+- **MSRP 自動換算幣別**：將卡片上原本的美金 `MSRP $XX.XX` 依每日匯率自動換算成你設定的幣別（預設台幣 `NT$`），滑鼠移上可檢視原美金標價。
+- **淡化已擁有卡片**：Steam 或 Epic 任一平台已擁有的遊戲會自動淡化封面（滑鼠移入恢復清晰），一眼看出哪些還沒收。
+
+### 2. Steam + Epic Games 雙平台遊戲庫比對
+- **Steam（免設定自動偵測）**：只要在同一個瀏覽器登入過 Steam 商店，即可自動同步已擁有遊戲與願望清單；也支援在 Popup 進階區改填 **Steam Web API Key + SteamID64**。
+- **Epic Games（避免重複買到限免遊戲）**：在 Popup 點擊 **「同步 Epic 遊戲庫」**，自動分頁讀取瀏覽器已登入 Epic 帳號的領取與購買紀錄（最多掃描 250 頁 / 2,500 筆，自動排除已退款訂單）。Popup 內亦提供**清單關鍵字搜尋框**與**手動貼上清單**備援。
+
+### 3. 勾選想要遊戲 & 買包划算度分析
+- 右下角浮動面板自動彙總全包 Steam 總價值、平均好評率與已擁有數量。
+- 支援一鍵快捷選取：**全選未擁有**（同時排除 Steam 與 Epic 已擁有遊戲）、**選願望清單**、**清除**。
+- **自動偵測 Humble Bundle 檔位價格**：切換不同購買檔位時即時重算，並依即時匯率換算成你的 Steam 幣別（亦支援手動修改金額）。
+- **四級購買建議**：依所選遊戲的 Steam 現價總和與 Bundle 價格比對，即時顯示省下金額、實質折扣、單款均價與結論：
+  - 🔥 **超級划算！閉眼入手**（價值 ≥ 2.2 倍）
+  - ✅ **值得入手**（1.35 ～ 2.19 倍）
+  - 🤔 **普通，可考慮等 Steam 特價**（1.0 ～ 1.34 倍）
+  - ❌ **不划算，Steam 單買更省**（< 1.0 倍）
+
+### 4. 免疫 Chrome 網頁翻譯 & 高準度比對
+- 直接從 Humble Bundle 頁面內嵌 Next.js 資料透過封面圖檔名還原**未經翻譯的原始英文名稱**，即使開啟 Chrome 整頁自動翻譯成中文，依然能準確查詢（例如 *V Rising / 夜族崛起*）。
+- 結合 Steam `IStoreBrowseService`、`storesearch` 與 `search/results`（支援中文關鍵字且不受年齡 / 偏好過濾），並內建 DLC / 原聲帶誤配防呆。
+
+### 5. 抗改版熱修復與自動巡檢
+- **遠端選擇器熱修復（[`selectors.json`](selectors.json)）**：每 24 小時自動同步本專案的純 JSON 選擇器規則（不含任何執行程式碼，也可在 Popup 手動點「更新規則」）。若 Humble Bundle 改版，免重新下載安裝即可修復。
+- **結構啟發式備援**：即使官方變更 `data-testid` 或 CSS class，仍會嘗試依遊戲卡片結構自動抓出清單。
+- **GitHub Actions 每日巡檢**：每天自動驗證線上 Humble Bundle DOM 與 Steam API 健康度，異常時自動建立 Issue 通知維護者。
+
+---
+
+## 支援的 Humble Bundle 頁面
+
+- Humble Game Bundles（`humblebundle.com/games/*`、`humblebundle.com/bundles/*`，支援新版 Next.js 與舊版）
+- Humble Choice（`humblebundle.com/membership*`）
+- Humble Store（`humblebundle.com/store*`）
 
 ---
 
 ## 安裝方式（Chrome / Edge / Brave 等 Chromium 瀏覽器）
 
-### 方法一：直接下載 Release 壓縮檔（推薦，免裝任何開發工具）
+### 方法一：下載 Release 壓縮檔（推薦，免裝開發工具）
 
-1. 前往本頁右側的 [**Releases**](../../releases/latest) 下載最新的 `humble-bundle-steam-helper-v*.zip` 並**解壓縮**到固定資料夾（安裝後請勿刪除該資料夾）。
-2. 在瀏覽器網址列輸入 `chrome://extensions/`（Edge 為 `edge://extensions/`）。
+1. 前往右側 [**Releases**](https://github.com/dexterliu1214/HumbleBundleHelper/releases/latest) 下載最新的 `humble-bundle-steam-helper-v*.zip` 並**解壓縮**到固定資料夾（安裝後請勿刪除）。
+2. 在瀏覽器網址列開啟 `chrome://extensions/`（Edge 為 `edge://extensions/`）。
 3. 開啟右上角的 **「開發人員模式（Developer mode）」**。
-4. 點擊左上角的 **「載入未封裝項目（Load unpacked）」**，選擇剛剛解壓縮出來的資料夾（內含 `manifest.json` 的那一層）。
-5. 前往任一 Humble Bundle 遊戲包頁面即可開始使用！
+4. 點擊左上角的 **「載入未封裝項目（Load unpacked）」**，選擇解壓縮出來的資料夾（內含 `manifest.json` 的那一層）。
+5. 前往任一 Humble Bundle 遊戲包頁面即可使用！
 
 ### 方法二：使用 Git Clone（方便日後 `git pull` 更新）
 
@@ -34,32 +64,56 @@
 git clone https://github.com/dexterliu1214/HumbleBundleHelper.git
 ```
 
-接著同樣到 `chrome://extensions/` 開啟「開發人員模式」→「載入未封裝項目」→ 選擇 `HumbleBundleHelper` 資料夾即可。
+同樣到 `chrome://extensions/` 開啟「開發人員模式」→「載入未封裝項目」→ 選擇 `HumbleBundleHelper` 資料夾。日後更新只要執行 `git pull` 再到擴充功能頁點一下 **重新載入（↻）** 即可。
 
 ---
 
-## 如何顯示「Steam 是否已擁有」
+## 快速設定教學
 
-1. **自動偵測（推薦，免設定）**：在同一個瀏覽器開啟並登入 [Steam 商店](https://store.steampowered.com/login/)，再點一下擴充功能圖示（或右下角面板的 `↻` 按鈕）同步即可。
-2. **進階備援（Steam Web API）**：若不想在瀏覽器登入 Steam，可點擊擴充功能圖示 → 展開「進階：使用 Steam Web API」填入你的 Steam Web API Key 與 17 位數 SteamID64。
+1. **同步 Steam 已擁有遊戲**：在同一個瀏覽器登入 [Steam 商店](https://store.steampowered.com/login/)，點開擴充功能圖示按「重新同步遊戲庫」（或改用 Steam Web API Key + SteamID64）。
+2. **同步 Epic Games 已擁有遊戲**：先點「開啟 Epic 交易頁」確認已登入 [Epic 帳號](https://www.epicgames.com/account/transactions)，再回到擴充功能 Popup 點「同步 Epic 遊戲庫」。
+3. **切換幣別與顯示偏好**：在 Popup 可切換 Steam 地區幣別（預設台灣 `NT$`）、開關「淡化已擁有封面」與「右下角總覽統計列」。
 
 ---
 
-## 開發與打包
+## 專案結構
 
-本專案採用純原生 JavaScript（Manifest V3），無任何外部 npm 依賴：
+```text
+HumbleBundleHelper/
+├── manifest.json                  # Chrome Extension Manifest V3 設定
+├── selectors.json                 # 可熱更新的純 JSON 頁面選擇器規則
+├── icons/                         # 擴充功能圖示 (16 / 48 / 128 px)
+├── src/
+│   ├── shared.js                  # 標題比對、價格/評價格式化、Epic 比對、划算度評估、規則驗證
+│   ├── background.js              # Service Worker：Steam/Epic 同步、限流佇列、快取、匯率與遠端規則
+│   ├── content.js                 # Humble DOM / Next.js 資料解析、卡片內嵌 UI、MSRP 換算與浮動面板
+│   ├── content.css                # 注入卡片四角標籤與右下角划算度面板樣式
+│   ├── popup.html / .css / .js    # 擴充功能設定與同步介面
+├── scripts/
+│   ├── build-zip.sh               # 打包純淨 Release ZIP 至 dist/
+│   └── health-check.mjs           # 線上 Humble DOM 與 Steam API 健康度檢查腳本
+├── tests/
+│   └── shared.test.js             # 單元測試（Node 內建 test runner）
+└── .github/workflows/
+    └── health-check.yml           # 每日自動巡檢與異常開 Issue Workflow
+```
+
+## 開發、測試與打包
+
+本專案為純原生 JavaScript（Manifest V3），零外部 npm 依賴：
 
 ```bash
 # 執行單元測試（需要 Node.js 18+）
 npm test
 
-# 測試線上 Humble Bundle DOM 與 Steam API 健康度
+# 執行線上 Humble Bundle DOM 與 Steam API 巡檢
 npm run health-check
 
 # 打包純淨的擴充功能 Release ZIP 到 dist/
 npm run package
 ```
 
-## License
+## 隱私權與授權
 
-[MIT](LICENSE)
+- 所有查詢、偏好設定與 Steam / Epic 遊戲庫快取皆**僅儲存在你的瀏覽器本機**，無任何後端追蹤伺服器，詳見 [PRIVACY.md](PRIVACY.md)。
+- 本專案採用 [MIT License](LICENSE) 開源釋出。
