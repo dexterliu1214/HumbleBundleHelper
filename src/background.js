@@ -85,7 +85,10 @@ async function getSelectorConfig(forceRefresh = false) {
     const cached = await chrome.storage.local.get(SELECTORS_CACHE_KEY);
     const entry = cached[SELECTORS_CACHE_KEY];
     if (entry && entry.config && Date.now() - entry.fetchedAt < SELECTORS_TTL_MS) {
-      return entry;
+      return {
+        ...entry,
+        config: validateAndMergeSelectorConfig(entry.config),
+      };
     }
   }
 
@@ -109,7 +112,10 @@ async function getSelectorConfig(forceRefresh = false) {
     } catch {
       const cached = await chrome.storage.local.get(SELECTORS_CACHE_KEY);
       if (cached[SELECTORS_CACHE_KEY]?.config) {
-        return cached[SELECTORS_CACHE_KEY];
+        return {
+          ...cached[SELECTORS_CACHE_KEY],
+          config: validateAndMergeSelectorConfig(cached[SELECTORS_CACHE_KEY].config),
+        };
       }
       return {
         config: validateAndMergeSelectorConfig(DEFAULT_SELECTOR_CONFIG),

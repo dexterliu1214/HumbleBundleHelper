@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Humble Bundle Steam Helper",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Show Steam prices, historical lows, reviews, Metacritic, Steam/Epic ownership & bundle value on Humble Bundle.",
   "icons": {
     "16": "icons/icon16.png",

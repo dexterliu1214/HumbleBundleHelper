@@ -10,7 +10,7 @@
 
 ### 1. 卡片內嵌四角資訊（零額外高度，不擋原生排版）
 - **卡片右上角**：**Metacritic 媒體評分**（綠/黃/紅經典分級徽章，點擊前往 Metacritic 頁面）+ **Steam 好評率**、繁中評等標籤（壓倒性好評 / 極度好評 / 褒貶不一等）與評論總數，點擊直達 Steam 商店頁面。
-- **卡片左下角**：「想要」勾選框（自動避開 Humble 原生左上角評價 / 獎項標籤，勾選不誤開彈窗）。
+- **卡片封面圖左下角**：「想要」勾選框（自動避開 Humble 原生左上角評價 / 獎項標籤，且不與底部價格擠壓，勾選不誤開彈窗）。
 - **卡片右下角（緊貼 `MSRP` 下方）**：
   - **Steam 即時價格、折扣與歷史低價（史低）**（支援切換台灣 `NT$`、美國 `USD`、香港 `HKD`、日本 `JPY`、歐盟 `EUR` 等 9 種地區幣別，滑鼠移入顯示史低折扣與日期）。
   - **雙平台擁有標籤**：綠色 `✓ Steam`、紫色 `✓ Epic 已有`、雙平台 `✓ Steam+Epic`，以及藍色 `★ 願望清單`。
@@ -45,7 +45,7 @@
 ## 支援的 Humble Bundle 頁面
 
 - Humble Game Bundles（`humblebundle.com/games/*`、`humblebundle.com/bundles/*`，支援新版 Next.js 與舊版）
-- Humble Choice（`humblebundle.com/membership*`）
+- Humble Choice（`humblebundle.com/membership*`，自動展開本月全部遊戲總覽卡片、標示 Steam / Battle.net 等序號平台，並自動帶入月費與 Steam 史低比較划算度）
 - Humble Store（`humblebundle.com/store*`）
 
 ---

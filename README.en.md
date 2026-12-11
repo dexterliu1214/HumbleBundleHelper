@@ -10,7 +10,7 @@ A free, open-source, zero-build Chrome Extension (Manifest V3) that embeds **Ste
 
 ### 1. Clean 4-Corner Card Overlay (Zero Extra Height)
 - **Top-Right**: **Metacritic score badge** (green/yellow/red, links to Metacritic) + **Steam review percentage, rating label, and review count** (links directly to the Steam store page).
-- **Bottom-Left**: **"Want" checkbox** (intentionally positioned away from Humble's native top-left award/review pills, and never accidentally triggers Humble's modal).
+- **Cover Image Bottom-Left**: **"Want" checkbox** (intentionally positioned away from Humble's native top-left award/review pills and separate from the bottom price row, never accidentally triggering Humble's modal).
 - **Bottom-Right (right under `MSRP`)**:
   - **Steam current price, discount %, and Steam Historical Low** (powered by Augmented Steam / IsThereAnyDeal; hover for historical low discount & date).
   - **Dual-platform ownership badges**: `✓ Steam`, `✓ Epic Owned`, `✓ Steam+Epic`, and `★ Wishlist`.
@@ -44,7 +44,7 @@ A free, open-source, zero-build Chrome Extension (Manifest V3) that embeds **Ste
 ## Supported Pages
 
 - Humble Game Bundles (`humblebundle.com/games/*`, `humblebundle.com/bundles/*`)
-- Humble Choice (`humblebundle.com/membership*`)
+- Humble Choice (`humblebundle.com/membership*` — automatically expands the full monthly game lineup grid beneath the carousel, tags Steam vs non-Steam keys like Battle.net, and auto-detects the monthly subscription price)
 - Humble Store (`humblebundle.com/store*`)
 
 ---

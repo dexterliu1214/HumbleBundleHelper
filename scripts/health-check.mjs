@@ -11,6 +11,8 @@ import {
   formatHistogramReviews,
   formatSteamPrice,
   formatStoreBrowseReviews,
+  parseChoiceMonthlyPriceFromText,
+  parseChoiceProductsFromText,
   parsePriceText,
   pickBestSteamMatch,
   validateAndMergeSelectorConfig,
@@ -189,8 +191,36 @@ async function checkSteamApis() {
   }
 }
 
+async function checkHumbleChoiceDom() {
+  try {
+    const res = await fetch('https://www.humblebundle.com/membership', {
+      headers: { 'User-Agent': UA, Accept: 'text/html' },
+    });
+    if (!res.ok) {
+      fail(`Failed to fetch Humble Choice page: HTTP ${res.status}`);
+      return;
+    }
+    const html = await res.text();
+    const products = parseChoiceProductsFromText(html);
+    const monthlyPrice = parseChoiceMonthlyPriceFromText(html);
+    const hasCarousel = html.includes('aria-label="Media carousel"') || html.includes('data-media-index=');
+    if (products.length >= 4 && hasCarousel) {
+      ok(
+        `Humble Choice DOM healthy (/membership): ${products.length} games parsed, monthly price=${monthlyPrice ? `${monthlyPrice.amount} ${monthlyPrice.currency}` : 'DOM fallback'}`
+      );
+    } else {
+      fail(
+        `Humble Choice DOM structure mismatch: parsed ${products.length} products, hasCarousel=${hasCarousel}`
+      );
+    }
+  } catch (err) {
+    fail(`Humble Choice DOM check threw error: ${err.message}`);
+  }
+}
+
 await checkSelectorsFile();
 await checkHumbleBundleDom();
+await checkHumbleChoiceDom();
 await checkSteamApis();
 
 if (failures.length > 0) {

@@ -21,6 +21,8 @@ import {
   isNonGameItem,
   matchEpicOwnership,
   normalizeTitle,
+  parseChoiceMonthlyPriceFromText,
+  parseChoiceProductsFromText,
   parseEpicOrdersResponse,
   parsePriceText,
   parseSteamSearchResultsHtml,
@@ -553,5 +555,28 @@ describe('i18n language & region defaults', () => {
     });
     assert.equal(rev2.labelZh, '極度好評');
     assert.equal(rev2.labelEn, 'Very Positive');
+  });
+});
+
+describe('Humble Choice RSC parser', () => {
+  it('parses subscriptionProducts while skipping non-game subscriptions and preserving slideIndex', () => {
+    const sampleRsc =
+      '\\"subscriptionProducts\\":[{\\"id\\":\\"doom_choice\\",\\"thumbnail\\":\\"https://hb-prd.imgix.net/product-media/aaa111.png\\",\\"title\\":\\"DOOM The Dark Ages\\",\\"displayPrice\\":{\\"currentPrice\\":{\\"currencyCode\\":\\"USD\\",\\"centAmount\\":4999}},\\"deliveryMethods\\":[\\"blizzard\\"]},{\\"id\\":\\"neva_choice\\",\\"thumbnail\\":\\"https://hb-prd.imgix.net/product-media/bbb222.jpg\\",\\"title\\":\\"Neva\\",\\"displayPrice\\":{\\"currentPrice\\":{\\"currencyCode\\":\\"USD\\",\\"centAmount\\":1998.9999}},\\"deliveryMethods\\":[\\"steam\\"]},{\\"id\\":\\"ign_sub\\",\\"thumbnail\\":\\"https://hb-prd.imgix.net/product-media/ccc333.jpg\\",\\"title\\":\\"IGN Plus Subscription\\",\\"displayPrice\\":{\\"currentPrice\\":{\\"currencyCode\\":\\"USD\\",\\"centAmount\\":499}},\\"deliveryMethods\\":[\\"external_key\\"]}],\\"price\\":\\"$$14.99\\"';
+
+    const products = parseChoiceProductsFromText(sampleRsc);
+    assert.equal(products.length, 2);
+    assert.equal(products[0].title, 'DOOM The Dark Ages');
+    assert.equal(products[0].mediaHash, 'aaa111.png');
+    assert.equal(products[0].retailCentAmount, 4999);
+    assert.deepEqual(products[0].deliveryMethods, ['blizzard']);
+    assert.equal(products[0].slideIndex, 0);
+
+    assert.equal(products[1].title, 'Neva');
+    assert.equal(products[1].retailCentAmount, 1999);
+    assert.deepEqual(products[1].deliveryMethods, ['steam']);
+    assert.equal(products[1].slideIndex, 1);
+
+    const monthlyPrice = parseChoiceMonthlyPriceFromText(sampleRsc);
+    assert.deepEqual(monthlyPrice, { amount: 14.99, currency: 'USD', label: 'Humble Choice' });
   });
 });

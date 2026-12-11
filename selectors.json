@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-06",
+  "updatedAt": "2026-12-11",
   "modernBundle": {
     "card": [
       "[data-testid=\"bundle-item-card\"]"
@@ -50,6 +50,10 @@
     "mount": [
       ".content-choice-title-container",
       ".title-and-delivery-methods"
+    ],
+    "carousel": [
+      "section[aria-label=\"Media carousel\"]",
+      "[role=\"region\"][aria-roledescription=\"carousel\"]"
     ]
   },
   "store": {
@@ -86,6 +90,11 @@
       ".tier-header",
       ".choice-price",
       ".membership-price"
+    ],
+    "choiceHero": [
+      "[data-testid=\"full-width-promo\"] h2",
+      "[data-testid=\"full-width-promo\"] h1",
+      "main h2"
     ]
   }
 }

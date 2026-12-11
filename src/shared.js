@@ -784,7 +784,7 @@ export const SELECTORS_REMOTE_URL =
 
 export const DEFAULT_SELECTOR_CONFIG = {
   schemaVersion: 1,
-  updatedAt: '2026-12-06',
+  updatedAt: '2026-12-11',
   modernBundle: {
     card: ['[data-testid="bundle-item-card"]'],
     titleImg: ['[data-testid="product-thumbnail"] img[alt]', 'img[alt]'],
@@ -800,6 +800,10 @@ export const DEFAULT_SELECTOR_CONFIG = {
     card: ['.content-choice', '.js-content-choice'],
     title: ['.content-choice-title', '[class*="choice-title"]'],
     mount: ['.content-choice-title-container', '.title-and-delivery-methods'],
+    carousel: [
+      'section[aria-label="Media carousel"]',
+      '[role="region"][aria-roledescription="carousel"]',
+    ],
   },
   store: {
     card: ['.entity-block-container', '.entity'],
@@ -820,6 +824,11 @@ export const DEFAULT_SELECTOR_CONFIG = {
     ],
     anyTierRadio: ['button[role="radio"][aria-label*="for "]'],
     legacyTier: ['.js-tier-selection.selected', '.tier-header', '.choice-price', '.membership-price'],
+    choiceHero: [
+      '[data-testid="full-width-promo"] h2',
+      '[data-testid="full-width-promo"] h1',
+      'main h2',
+    ],
   },
 };
 
@@ -1422,4 +1431,140 @@ export function formatHistogramReviews(histogramData) {
     total_negative: totalNegative,
     total_reviews: totalPositive + totalNegative,
   });
+}
+
+/**
+ * Extract a balanced JSON array substring starting at the `[` at `startIdx`,
+ * safely respecting string literals and backslash escapes.
+ */
+function extractBalancedJsonArray(text, startIdx) {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = startIdx; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '[') {
+      depth++;
+    } else if (ch === ']') {
+      depth--;
+      if (depth === 0) {
+        return text.slice(startIdx, i + 1);
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Parse Humble Choice `subscriptionProducts` entries from Next.js RSC script/HTML text.
+ * Preserves original `slideIndex` so cards can trigger the matching carousel slide.
+ */
+export function parseChoiceProductsFromText(rawText) {
+  if (!rawText || typeof rawText !== 'string') return [];
+  const unescaped = rawText.replace(/\\\\"/g, '"').replace(/\\"/g, '"');
+  const marker = '"subscriptionProducts":[';
+  const markerIdx = unescaped.indexOf(marker);
+  const results = [];
+
+  if (markerIdx !== -1) {
+    const arrStart = unescaped.indexOf('[', markerIdx);
+    const jsonSlice = arrStart !== -1 ? extractBalancedJsonArray(unescaped, arrStart) : null;
+    if (jsonSlice) {
+      try {
+        const parsed = JSON.parse(jsonSlice);
+        if (Array.isArray(parsed)) {
+          parsed.forEach((p, idx) => {
+            const title = typeof p?.title === 'string' ? p.title.trim() : '';
+            if (!title || isNonGameItem(title)) return;
+            const thumbnail = typeof p?.thumbnail === 'string' ? p.thumbnail.trim() : '';
+            const hashMatch = thumbnail.match(/product-media\/([A-Za-z0-9._-]+)/i);
+            const curPrice = p?.displayPrice?.currentPrice;
+            const centAmount =
+              typeof curPrice?.centAmount === 'number' && !Number.isNaN(curPrice.centAmount)
+                ? Math.round(curPrice.centAmount)
+                : null;
+            const deliveryMethods = Array.isArray(p?.deliveryMethods)
+              ? p.deliveryMethods.filter((d) => typeof d === 'string')
+              : [];
+            results.push({
+              id: typeof p?.id === 'string' ? p.id : `choice_${idx}`,
+              title,
+              thumbnail,
+              mediaHash: hashMatch ? hashMatch[1] : null,
+              retailCentAmount: centAmount,
+              retailCurrency:
+                typeof curPrice?.currencyCode === 'string' ? curPrice.currencyCode.toUpperCase() : 'USD',
+              deliveryMethods,
+              slideIndex: idx,
+            });
+          });
+          if (results.length > 0) return results;
+        }
+      } catch {
+        // Fall through to regex extractor below
+      }
+    }
+  }
+
+  // Fallback regex extraction if RSC JSON shape changes slightly
+  const pairRegex =
+    /"thumbnail":"(https?:\/\/[^"]*product-media\/([A-Za-z0-9._-]+))","title":"([^"]{2,160})"/g;
+  let slideIdx = 0;
+  const seen = new Set();
+  for (const m of unescaped.matchAll(pairRegex)) {
+    const thumbnail = m[1];
+    const mediaHash = m[2];
+    const title = m[3].trim();
+    const currentSlide = slideIdx++;
+    if (!title || isNonGameItem(title) || seen.has(mediaHash)) continue;
+    seen.add(mediaHash);
+    results.push({
+      id: `choice_${currentSlide}`,
+      title,
+      thumbnail,
+      mediaHash,
+      retailCentAmount: null,
+      retailCurrency: 'USD',
+      deliveryMethods: [],
+      slideIndex: currentSlide,
+    });
+  }
+  return results;
+}
+
+/**
+ * Extract Humble Choice monthly price (e.g. "$14.99") from Next.js RSC script/HTML text.
+ */
+export function parseChoiceMonthlyPriceFromText(rawText) {
+  if (!rawText || typeof rawText !== 'string') return null;
+  const unescaped = rawText.replace(/\\\\"/g, '"').replace(/\\"/g, '"');
+
+  // RSC encodes literal "$" in strings as "$$" (e.g. "price":"$$14.99")
+  const rscPriceMatch = unescaped.match(/"price":"\$\$?([\d,]+(?:\.\d{1,2})?)"/);
+  if (rscPriceMatch) {
+    const amount = Number(rscPriceMatch[1].replace(/,/g, ''));
+    if (!Number.isNaN(amount) && amount > 0 && amount < 100) {
+      return { amount, currency: 'USD', label: 'Humble Choice' };
+    }
+  }
+
+  const euroOrPound = unescaped.match(/"price":"([€£¥]\s*[\d,]+(?:\.\d{1,2})?)"/);
+  if (euroOrPound) {
+    const parsed = parsePriceText(euroOrPound[1]);
+    if (parsed) return { ...parsed, label: 'Humble Choice' };
+  }
+
+  return null;
 }

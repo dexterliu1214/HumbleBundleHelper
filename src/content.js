@@ -9,6 +9,7 @@
   const OWNED_CARD_CLASS = 'hbsh-card-owned';
   const WANTED_CARD_CLASS = 'hbsh-card-wanted';
   const SUMMARY_ID = 'hbsh-summary-bar';
+  const CHOICE_GRID_ID = 'hbsh-choice-grid-section';
   const SUMMARY_POS_STORAGE_KEY = 'hbsh_summary_pos';
 
   const FALLBACK_USD_RATES = {
@@ -110,6 +111,11 @@
       tipEpicNone: 'Epic Games：尚未擁有',
       tipOpenSteam: '點擊開啟 Steam 商店頁面',
       msrpTip: (orig, from, to) => `原標價 MSRP ${orig} ${from}（依匯率換算為 ${to}）`,
+      retailTip: (orig, from, to) => `原標價 Retail ${orig} ${from}（依匯率換算為 ${to}）`,
+      choiceGridTitle: (n) => `本月 Humble Choice 遊戲總覽（${n} 款）`,
+      choiceGridSub: '點擊卡片可切換上方介紹，勾選封面左下「想要」即時計算買月包划不划算',
+      choiceNonSteamTip: (p) => `此遊戲在 Humble Choice 提供 ${p} 序號（非 Steam 序號），Steam 價格與評價僅供參考`,
+      choiceSteamTip: '此遊戲提供 Steam 序號',
       panelTitle: 'Steam 划算度分析',
       panelDragTip: '按住拖曳移動面板，雙擊恢復預設右下角',
       pillExpandTip: '點擊展開，或按住拖曳移動位置',
@@ -177,6 +183,11 @@
       tipEpicNone: 'Epic Games: Not owned',
       tipOpenSteam: 'Click to open Steam store page',
       msrpTip: (orig, from, to) => `Original MSRP ${orig} ${from} (converted to ${to})`,
+      retailTip: (orig, from, to) => `Original Retail ${orig} ${from} (converted to ${to})`,
+      choiceGridTitle: (n) => `This Month's Humble Choice Lineup (${n} games)`,
+      choiceGridSub: 'Click a card to preview above • Check "Want" on covers to compare against Steam prices & lows',
+      choiceNonSteamTip: (p) => `Redeems on ${p} (not a Steam key) — Steam price & reviews shown for reference`,
+      choiceSteamTip: 'Redeems on Steam',
       panelTitle: 'Bundle Value Analyzer',
       panelDragTip: 'Drag to move panel • Double-click to reset position',
       pillExpandTip: 'Click to expand, or drag to move',
@@ -229,9 +240,9 @@
 
   let exchangeRates = { ...FALLBACK_USD_RATES };
 
-  let selectorConfig = {
+  const DEFAULT_SELECTOR_CONFIG = {
     schemaVersion: 1,
-    updatedAt: '2026-12-06',
+    updatedAt: '2026-12-11',
     modernBundle: {
       card: ['[data-testid="bundle-item-card"]'],
       titleImg: ['[data-testid="product-thumbnail"] img[alt]', 'img[alt]'],
@@ -247,6 +258,10 @@
       card: ['.content-choice', '.js-content-choice'],
       title: ['.content-choice-title', '[class*="choice-title"]'],
       mount: ['.content-choice-title-container', '.title-and-delivery-methods'],
+      carousel: [
+        'section[aria-label="Media carousel"]',
+        '[role="region"][aria-roledescription="carousel"]',
+      ],
     },
     store: {
       card: ['.entity-block-container', '.entity'],
@@ -267,8 +282,37 @@
       ],
       anyTierRadio: ['button[role="radio"][aria-label*="for "]'],
       legacyTier: ['.js-tier-selection.selected', '.tier-header', '.choice-price', '.membership-price'],
+      choiceHero: [
+        '[data-testid="full-width-promo"] h2',
+        '[data-testid="full-width-promo"] h1',
+        'main h2',
+      ],
     },
   };
+
+  function mergeSelectorConfig(incoming) {
+    if (!incoming || typeof incoming !== 'object') return DEFAULT_SELECTOR_CONFIG;
+    const mergeGroup = (key) => {
+      const base = DEFAULT_SELECTOR_CONFIG[key];
+      const inc = incoming[key] && typeof incoming[key] === 'object' ? incoming[key] : {};
+      const out = {};
+      for (const field of Object.keys(base)) {
+        out[field] = Array.isArray(inc[field]) && inc[field].length > 0 ? inc[field] : base[field];
+      }
+      return out;
+    };
+    return {
+      schemaVersion: incoming.schemaVersion || DEFAULT_SELECTOR_CONFIG.schemaVersion,
+      updatedAt: incoming.updatedAt || DEFAULT_SELECTOR_CONFIG.updatedAt,
+      modernBundle: mergeGroup('modernBundle'),
+      legacyBundle: mergeGroup('legacyBundle'),
+      choice: mergeGroup('choice'),
+      store: mergeGroup('store'),
+      pricing: mergeGroup('pricing'),
+    };
+  }
+
+  let selectorConfig = mergeSelectorConfig(null);
 
   function safeQuerySelector(root, selectors) {
     if (!root || !Array.isArray(selectors)) return null;
@@ -311,6 +355,14 @@
   let detectedBundlePrice = null;
   // Optional user override in Steam currency (major units, e.g. 455 for NT$ 455)
   let manualBundlePriceMajor = null;
+  // Humble Choice parsed monthly lineup & monthly price from Next.js RSC payload
+  let choiceProducts = [];
+  let choiceMonthlyPriceFromRsc = null;
+  let choiceFetchAttemptedPath = null;
+
+  function isHumbleChoicePage() {
+    return /^\/membership(?:\/|$)/i.test(location.pathname || '');
+  }
 
   // Map<normalizedTitle, steamAppId> extracted from Humble embedded JSON
   let embeddedAppIdMap = new Map();
@@ -572,6 +624,23 @@
       if (parsed) {
         return { amount: parsed.amount, currency: parsed.currency, label: '目前方案' };
       }
+    }
+
+    // 5. Modern Humble Choice (/membership) monthly subscription price
+    if (isHumbleChoicePage()) {
+      const heroCandidates = safeQuerySelectorAll(document, pricingCfg.choiceHero || []);
+      for (const el of heroCandidates) {
+        const text = (el.textContent || '').trim();
+        if (!/choice|month|only|\$/i.test(text)) continue;
+        const parsed = parsePriceFromText(text);
+        if (parsed && parsed.amount > 0 && parsed.amount < 100) {
+          return { amount: parsed.amount, currency: parsed.currency, label: 'Humble Choice' };
+        }
+      }
+      if (choiceMonthlyPriceFromRsc) {
+        return choiceMonthlyPriceFromRsc;
+      }
+      return { amount: 14.99, currency: 'USD', label: 'Humble Choice' };
     }
 
     return null;
@@ -914,8 +983,10 @@
       }
     }
 
-    // Also inspect Next.js App Router flight scripts for explicit Steam links & untranslated titles
+    // Also inspect Next.js App Router flight scripts for explicit Steam links, untranslated titles & Choice lineup
     const hashMap = new Map();
+    let parsedChoiceProducts = [];
+    let parsedChoicePrice = null;
     const nextScripts = document.querySelectorAll('script:not([src])');
     for (const sc of nextScripts) {
       const text = sc.textContent || '';
@@ -931,6 +1002,19 @@
             hashMap.set(hash, origTitle);
           }
         }
+      }
+
+      if (parsedChoiceProducts.length === 0 && text.includes('subscriptionProducts')) {
+        parsedChoiceProducts = parseChoiceProductsFromText(text);
+        for (const cp of parsedChoiceProducts) {
+          if (cp.mediaHash && cp.title && !hashMap.has(cp.mediaHash)) {
+            hashMap.set(cp.mediaHash, cp.title);
+          }
+        }
+      }
+
+      if (!parsedChoicePrice && isHumbleChoicePage() && text.includes('price')) {
+        parsedChoicePrice = parseChoiceMonthlyPriceFromText(text);
       }
 
       if (!text.includes('steampowered.com/app/')) continue;
@@ -955,6 +1039,435 @@
     if (hashMap.size > 0) {
       imageHashToTitleMap = hashMap;
     }
+    if (parsedChoiceProducts.length > 0) {
+      choiceProducts = parsedChoiceProducts;
+    }
+    if (parsedChoicePrice) {
+      choiceMonthlyPriceFromRsc = parsedChoicePrice;
+    }
+  }
+
+  function extractBalancedJsonArray(text, startIdx) {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = startIdx; i < text.length; i++) {
+      const ch = text[i];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === '\\') {
+          escaped = true;
+        } else if (ch === '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+      } else if (ch === '[') {
+        depth++;
+      } else if (ch === ']') {
+        depth--;
+        if (depth === 0) {
+          return text.slice(startIdx, i + 1);
+        }
+      }
+    }
+    return null;
+  }
+
+  function parseChoiceProductsFromText(rawText) {
+    if (!rawText || typeof rawText !== 'string') return [];
+    const unescaped = rawText.replace(/\\\\"/g, '"').replace(/\\"/g, '"');
+    const marker = '"subscriptionProducts":[';
+    const markerIdx = unescaped.indexOf(marker);
+    const results = [];
+
+    if (markerIdx !== -1) {
+      const arrStart = unescaped.indexOf('[', markerIdx);
+      const jsonSlice = arrStart !== -1 ? extractBalancedJsonArray(unescaped, arrStart) : null;
+      if (jsonSlice) {
+        try {
+          const parsed = JSON.parse(jsonSlice);
+          if (Array.isArray(parsed)) {
+            parsed.forEach((p, idx) => {
+              const title = typeof p?.title === 'string' ? p.title.trim() : '';
+              if (!title || isNonGameTitle(title)) return;
+              const thumbnail = typeof p?.thumbnail === 'string' ? p.thumbnail.trim() : '';
+              const hashMatch = thumbnail.match(/product-media\/([A-Za-z0-9._-]+)/i);
+              const curPrice = p?.displayPrice?.currentPrice;
+              const centAmount =
+                typeof curPrice?.centAmount === 'number' && !Number.isNaN(curPrice.centAmount)
+                  ? Math.round(curPrice.centAmount)
+                  : null;
+              const deliveryMethods = Array.isArray(p?.deliveryMethods)
+                ? p.deliveryMethods.filter((d) => typeof d === 'string')
+                : [];
+              results.push({
+                id: typeof p?.id === 'string' ? p.id : `choice_${idx}`,
+                title,
+                thumbnail,
+                mediaHash: hashMatch ? hashMatch[1] : null,
+                retailCentAmount: centAmount,
+                retailCurrency:
+                  typeof curPrice?.currencyCode === 'string' ? curPrice.currencyCode.toUpperCase() : 'USD',
+                deliveryMethods,
+                slideIndex: idx,
+              });
+            });
+            if (results.length > 0) return results;
+          }
+        } catch {
+          // Fall through to regex extractor
+        }
+      }
+    }
+
+    const pairRegex =
+      /"thumbnail":"(https?:\/\/[^"]*product-media\/([A-Za-z0-9._-]+))","title":"([^"]{2,160})"/g;
+    let slideIdx = 0;
+    const seen = new Set();
+    for (const m of unescaped.matchAll(pairRegex)) {
+      const thumbnail = m[1];
+      const mediaHash = m[2];
+      const title = m[3].trim();
+      const currentSlide = slideIdx++;
+      if (!title || isNonGameTitle(title) || seen.has(mediaHash)) continue;
+      seen.add(mediaHash);
+      results.push({
+        id: `choice_${currentSlide}`,
+        title,
+        thumbnail,
+        mediaHash,
+        retailCentAmount: null,
+        retailCurrency: 'USD',
+        deliveryMethods: [],
+        slideIndex: currentSlide,
+      });
+    }
+    return results;
+  }
+
+  function parseChoiceMonthlyPriceFromText(rawText) {
+    if (!rawText || typeof rawText !== 'string') return null;
+    const unescaped = rawText.replace(/\\\\"/g, '"').replace(/\\"/g, '"');
+    const rscPriceMatch = unescaped.match(/"price":"\$\$?([\d,]+(?:\.\d{1,2})?)"/);
+    if (rscPriceMatch) {
+      const amount = Number(rscPriceMatch[1].replace(/,/g, ''));
+      if (!Number.isNaN(amount) && amount > 0 && amount < 100) {
+        return { amount, currency: 'USD', label: 'Humble Choice' };
+      }
+    }
+    const euroOrPound = unescaped.match(/"price":"([€£¥]\s*[\d,]+(?:\.\d{1,2})?)"/);
+    if (euroOrPound) {
+      const parsed = parsePriceFromText(euroOrPound[1]);
+      if (parsed) return { ...parsed, label: 'Humble Choice' };
+    }
+    return null;
+  }
+
+  async function fetchChoiceHtmlFallback() {
+    const path = location.pathname;
+    if (!isHumbleChoicePage() || choiceFetchAttemptedPath === path) return;
+    choiceFetchAttemptedPath = path;
+    try {
+      const res = await fetch(location.href, { credentials: 'omit' });
+      if (!res.ok) return;
+      const html = await res.text();
+      const products = parseChoiceProductsFromText(html);
+      const price = parseChoiceMonthlyPriceFromText(html);
+      if (products.length > 0 && location.pathname === path) {
+        choiceProducts = products;
+        for (const cp of products) {
+          if (cp.mediaHash && cp.title && !imageHashToTitleMap.has(cp.mediaHash)) {
+            imageHashToTitleMap.set(cp.mediaHash, cp.title);
+          }
+        }
+        if (price) choiceMonthlyPriceFromRsc = price;
+        scheduleScan(50);
+      }
+    } catch {
+      // Ignore network fallback failure
+    }
+  }
+
+  function formatDeliveryBadgeInfo(deliveryMethods = []) {
+    const methods = Array.isArray(deliveryMethods)
+      ? deliveryMethods.map((m) => String(m || '').toLowerCase())
+      : [];
+    if (methods.length === 0 || methods.includes('steam')) {
+      return { label: 'Steam', isSteam: true };
+    }
+    if (methods.includes('blizzard') || methods.includes('battlenet') || methods.includes('battle_net')) {
+      return { label: 'Battle.net', isSteam: false };
+    }
+    if (methods.includes('epic') || methods.includes('epic_games')) {
+      return { label: 'Epic', isSteam: false };
+    }
+    if (methods.includes('origin') || methods.includes('ea') || methods.includes('ea_app')) {
+      return { label: 'EA App', isSteam: false };
+    }
+    if (methods.includes('gog')) {
+      return { label: 'GOG', isSteam: false };
+    }
+    if (methods.includes('uplay') || methods.includes('ubisoft')) {
+      return { label: 'Ubisoft', isSteam: false };
+    }
+    return { label: methods[0].replace(/_/g, ' ').toUpperCase(), isSteam: false };
+  }
+
+  function findChoiceShowcaseContainer() {
+    const carousel =
+      safeQuerySelector(document, selectorConfig.choice?.carousel || DEFAULT_SELECTOR_CONFIG.choice.carousel) ||
+      document.querySelector('[data-media-index="0"]')?.closest('section');
+    if (carousel) {
+      // Climb up to the showcase card wrapper inside "This Month's Games"
+      const flexCard = carousel.closest('.rounded-xl') || carousel.parentElement;
+      if (flexCard) {
+        const outerCard = flexCard.parentElement;
+        if (outerCard && outerCard.classList.contains('rounded-lg')) {
+          return outerCard;
+        }
+        return flexCard;
+      }
+    }
+    // Fallback: insert right after the hero promo block if Choice uses an alternate layout
+    const hero = document.querySelector('[data-testid="full-width-promo"]');
+    if (hero) return hero;
+    return null;
+  }
+
+  function getActiveChoiceSlideIndex() {
+    const activeBtn = document.querySelector('[data-media-index] button.outline-primary');
+    const slide = activeBtn?.closest('[data-media-index]');
+    if (!slide) return 0;
+    const idx = Number(slide.getAttribute('data-media-index'));
+    return Number.isNaN(idx) ? 0 : idx;
+  }
+
+  function syncChoiceActiveHighlight(forcedIndex = null) {
+    const grid = document.getElementById(CHOICE_GRID_ID);
+    if (!grid) return;
+    const activeIdx = typeof forcedIndex === 'number' ? forcedIndex : getActiveChoiceSlideIndex();
+    grid.querySelectorAll('.hbsh-choice-card').forEach((card) => {
+      const idx = Number(card.dataset.hbshChoiceSlide);
+      card.classList.toggle('hbsh-choice-card-active', idx === activeIdx);
+    });
+  }
+
+  function updateChoiceGridLocale() {
+    const section = document.getElementById(CHOICE_GRID_ID);
+    if (!section) return;
+    const t = ui();
+    const count = section.querySelectorAll('.hbsh-choice-card').length;
+    const titleEl = section.querySelector('.hbsh-choice-grid-title');
+    const subEl = section.querySelector('.hbsh-choice-grid-sub');
+    if (titleEl) titleEl.textContent = t.choiceGridTitle(count);
+    if (subEl) subEl.textContent = t.choiceGridSub;
+    section.querySelectorAll('.hbsh-delivery-badge').forEach((badge) => {
+      const platform = badge.dataset.hbshPlatform || 'Steam';
+      const isSteam = badge.dataset.hbshIsSteam === '1';
+      badge.title = isSteam ? t.choiceSteamTip : t.choiceNonSteamTip(platform);
+    });
+  }
+
+  function convertChoiceShowcaseRetailPrice() {
+    if (!isHumbleChoicePage()) return;
+    const showcase = findChoiceShowcaseContainer();
+    if (!showcase) return;
+    const targetCurrency =
+      REGION_CURRENCY_MAP[(settings.countryCode || 'TW').toUpperCase()] || 'TWD';
+
+    const paragraphs = showcase.querySelectorAll('p');
+    for (const p of paragraphs) {
+      if (p.classList.contains(MSRP_CONVERTED_CLASS)) continue;
+      const text = (p.textContent || '').trim();
+      if (!/^Retail\s+/i.test(text)) continue;
+
+      const parsed = parsePriceFromText(text);
+      const nextSib = p.nextElementSibling;
+      if (!parsed || parsed.currency === targetCurrency) {
+        if (nextSib?.classList.contains(MSRP_CONVERTED_CLASS)) nextSib.remove();
+        p.classList.remove(MSRP_HIDDEN_CLASS);
+        continue;
+      }
+
+      if (
+        nextSib?.classList.contains(MSRP_CONVERTED_CLASS) &&
+        nextSib.dataset.hbshCurrency === targetCurrency &&
+        nextSib.dataset.hbshSourceText === text
+      ) {
+        continue;
+      }
+
+      if (nextSib?.classList.contains(MSRP_CONVERTED_CLASS)) nextSib.remove();
+      const converted = convertAmount(parsed.amount, parsed.currency, targetCurrency);
+      if (converted === null) continue;
+
+      const formatted = formatMinorTotal(Math.round(converted * 100), targetCurrency);
+      const origPricePart = text.replace(/^Retail\s+/i, '').trim();
+      const convertedP = document.createElement('p');
+      convertedP.className = `${p.className} ${MSRP_CONVERTED_CLASS}`.trim();
+      convertedP.dataset.hbshCurrency = targetCurrency;
+      convertedP.dataset.hbshSourceText = text;
+      convertedP.textContent = `Retail ${formatted}`;
+      convertedP.title = ui().retailTip(origPricePart, parsed.currency, targetCurrency);
+
+      p.classList.add(MSRP_HIDDEN_CLASS);
+      p.insertAdjacentElement('afterend', convertedP);
+    }
+  }
+
+  /**
+   * On modern Humble Choice (/membership), inject a full game card grid directly beneath
+   * Humble's Media Carousel so users can see all monthly games, Steam prices/lows/reviews/Metacritic,
+   * Steam+Epic ownership, and check "Want" without clicking through 10 tiny carousel slides.
+   */
+  function ensureChoiceGridSection() {
+    if (!isHumbleChoicePage()) {
+      const stale = document.getElementById(CHOICE_GRID_ID);
+      if (stale) stale.remove();
+      return;
+    }
+
+    // Don't inject if legacy Humble Choice cards already exist on this page
+    if (safeQuerySelectorAll(document, selectorConfig.choice.card).length > 0) {
+      return;
+    }
+
+    if (choiceProducts.length === 0) {
+      fetchChoiceHtmlFallback();
+      return;
+    }
+
+    const showcase = findChoiceShowcaseContainer();
+    if (!showcase) return;
+
+    convertChoiceShowcaseRetailPrice();
+
+    const sig = choiceProducts.map((p) => `${p.slideIndex}:${p.title}`).join('|');
+    const targetCurrency =
+      REGION_CURRENCY_MAP[(settings.countryCode || 'TW').toUpperCase()] || 'TWD';
+    const existing = document.getElementById(CHOICE_GRID_ID);
+
+    if (existing && existing.dataset.hbshChoiceSig === sig) {
+      if (existing.dataset.hbshCurrency !== targetCurrency) {
+        // Update retail prices when currency changes
+        existing.dataset.hbshCurrency = targetCurrency;
+        existing.querySelectorAll('.hbsh-choice-retail').forEach((el) => {
+          const cents = Number(el.dataset.hbshRetailCents);
+          const origCur = el.dataset.hbshRetailCurrency || 'USD';
+          if (Number.isNaN(cents) || cents <= 0) return;
+          const origFormatted = formatMinorTotal(cents, origCur);
+          if (origCur === targetCurrency) {
+            el.textContent = `MSRP ${origFormatted}`;
+            el.removeAttribute('title');
+          } else {
+            const conv = convertAmount(cents / 100, origCur, targetCurrency);
+            if (conv !== null) {
+              el.textContent = `MSRP ${formatMinorTotal(Math.round(conv * 100), targetCurrency)}`;
+              el.title = ui().msrpTip(origFormatted, origCur, targetCurrency);
+            }
+          }
+        });
+      }
+      updateChoiceGridLocale();
+      syncChoiceActiveHighlight();
+      return;
+    }
+
+    if (existing) existing.remove();
+
+    const t = ui();
+    const section = document.createElement('section');
+    section.id = CHOICE_GRID_ID;
+    section.dataset.hbshChoiceSig = sig;
+    section.dataset.hbshCurrency = targetCurrency;
+
+    const header = document.createElement('div');
+    header.className = 'hbsh-choice-grid-header';
+    header.innerHTML = `
+      <div class="hbsh-choice-grid-title">${escapeHtml(t.choiceGridTitle(choiceProducts.length))}</div>
+      <div class="hbsh-choice-grid-sub">${escapeHtml(t.choiceGridSub)}</div>
+    `;
+    section.appendChild(header);
+
+    const grid = document.createElement('div');
+    grid.className = 'hbsh-choice-grid';
+
+    const activeIdx = getActiveChoiceSlideIndex();
+
+    for (const product of choiceProducts) {
+      const slot = document.createElement('div');
+      slot.className = 'hbsh-choice-card-slot';
+
+      // Prefer the already-rendered carousel img src (Next.js optimized), else Imgix thumbnail
+      const slideImg = document.querySelector(`[data-media-index="${product.slideIndex}"] img`);
+      const thumbSrc =
+        slideImg?.getAttribute('src') ||
+        (product.thumbnail ? `${product.thumbnail}?auto=compress,format&w=640` : '');
+
+      const delivery = formatDeliveryBadgeInfo(product.deliveryMethods);
+      const deliveryTip = delivery.isSteam
+        ? t.choiceSteamTip
+        : t.choiceNonSteamTip(delivery.label);
+
+      let retailHtml = '';
+      if (typeof product.retailCentAmount === 'number' && product.retailCentAmount > 0) {
+        const origCur = product.retailCurrency || 'USD';
+        const origFormatted = formatMinorTotal(product.retailCentAmount, origCur);
+        let displayRetail = origFormatted;
+        let retailTitle = '';
+        if (origCur !== targetCurrency) {
+          const conv = convertAmount(product.retailCentAmount / 100, origCur, targetCurrency);
+          if (conv !== null) {
+            displayRetail = formatMinorTotal(Math.round(conv * 100), targetCurrency);
+            retailTitle = t.msrpTip(origFormatted, origCur, targetCurrency);
+          }
+        }
+        retailHtml = `<span class="hbsh-choice-retail" data-hbsh-retail-cents="${product.retailCentAmount}" data-hbsh-retail-currency="${escapeHtml(origCur)}" ${retailTitle ? `title="${escapeHtml(retailTitle)}"` : ''}>MSRP ${escapeHtml(displayRetail)}</span>`;
+      }
+
+      const card = document.createElement('div');
+      card.className = `hbsh-choice-card${product.slideIndex === activeIdx ? ' hbsh-choice-card-active' : ''}`;
+      card.dataset.hbshChoiceSlide = String(product.slideIndex);
+      card.dataset.hbshChoiceTitle = product.title;
+      card.innerHTML = `
+        <div class="hbsh-choice-thumb-wrap">
+          <div data-testid="product-thumbnail" class="hbsh-choice-thumb">
+            ${thumbSrc ? `<img src="${escapeHtml(thumbSrc)}" alt="${escapeHtml(product.title)}" loading="lazy" />` : ''}
+          </div>
+        </div>
+        <div class="hbsh-choice-body">
+          <div class="hbsh-choice-title" title="${escapeHtml(product.title)}">${escapeHtml(product.title)}</div>
+          <div class="hbsh-choice-meta">
+            <span class="hbsh-delivery-badge ${delivery.isSteam ? 'hbsh-delivery-steam' : 'hbsh-delivery-other'}" data-hbsh-platform="${escapeHtml(delivery.label)}" data-hbsh-is-steam="${delivery.isSteam ? '1' : '0'}" title="${escapeHtml(deliveryTip)}">${escapeHtml(delivery.label)}</span>
+            ${retailHtml}
+          </div>
+        </div>
+      `;
+
+      card.addEventListener('click', (e) => {
+        if (e.target instanceof Element && e.target.closest(`.${BADGE_CLASS}`)) return;
+        const slideBtn = document.querySelector(`[data-media-index="${product.slideIndex}"] button`);
+        if (slideBtn) {
+          slideBtn.click();
+          syncChoiceActiveHighlight(product.slideIndex);
+          setTimeout(() => convertChoiceShowcaseRetailPrice(), 120);
+          const rect = showcase.getBoundingClientRect();
+          if (rect.top < 0 || rect.top > window.innerHeight * 0.65) {
+            showcase.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        }
+      });
+
+      slot.appendChild(card);
+      grid.appendChild(slot);
+    }
+
+    section.appendChild(grid);
+    showcase.insertAdjacentElement('afterend', section);
   }
 
   function extractProductMediaHash(cardEl) {
@@ -1041,6 +1554,14 @@
     }
 
     // 3. Humble Choice items (/membership/*)
+    // 3a. Modern Next.js Humble Choice injected overview cards
+    const modernChoiceCards = document.querySelectorAll(`#${CHOICE_GRID_ID} .hbsh-choice-card`);
+    for (const card of modernChoiceCards) {
+      const title = card.dataset.hbshChoiceTitle || card.querySelector('.hbsh-choice-title')?.textContent || '';
+      addItem(card, card, title, 'bundle-modern', 'afterend');
+    }
+
+    // 3b. Legacy Humble Choice cards
     const choiceCfg = selectorConfig.choice;
     const choiceItems = safeQuerySelectorAll(document, choiceCfg.card);
     for (const card of choiceItems) {
@@ -1135,6 +1656,51 @@
     </svg>`;
   }
 
+  const observedThumbs = new WeakMap();
+  const thumbResizeObserver =
+    typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver((entries) => {
+          for (const entry of entries) {
+            const pair = observedThumbs.get(entry.target);
+            if (pair) {
+              syncBadgeImageArea(pair.cardEl, pair.badgeEl);
+            }
+          }
+        })
+      : null;
+
+  function findCardThumbElement(cardEl) {
+    if (!cardEl) return null;
+    return (
+      cardEl.querySelector('[data-testid="product-thumbnail"]') ||
+      cardEl.querySelector('img[alt], img[src], img[srcset]')
+    );
+  }
+
+  function syncBadgeImageArea(cardEl, badgeEl) {
+    if (!cardEl || !badgeEl || !badgeEl.classList.contains('hbsh-mode-overlay')) return;
+    const thumbEl = findCardThumbElement(cardEl);
+    const hostEl = badgeEl.parentElement;
+    if (!thumbEl || !hostEl) return;
+
+    const thumbRect = thumbEl.getBoundingClientRect();
+    const hostRect = hostEl.getBoundingClientRect();
+    if (thumbRect.height >= 40 && hostRect.height > 0) {
+      const topOffset = Math.max(0, Math.round(thumbRect.top - hostRect.top));
+      const imgHeight = Math.round(thumbRect.height);
+      badgeEl.style.setProperty('--hbsh-img-top', `${topOffset}px`);
+      badgeEl.style.setProperty('--hbsh-img-height', `${imgHeight}px`);
+    }
+
+    if (thumbResizeObserver) {
+      const alreadyObserved = observedThumbs.has(thumbEl);
+      observedThumbs.set(thumbEl, { cardEl, badgeEl });
+      if (!alreadyObserved) {
+        thumbResizeObserver.observe(thumbEl);
+      }
+    }
+  }
+
   function createBadgeElement(layout) {
     const t = ui();
     const isOverlay = layout !== 'store-detail';
@@ -1143,7 +1709,10 @@
 
     if (isOverlay) {
       badge.innerHTML = `
-        <div class="hbsh-ov-top"></div>
+        <div class="hbsh-ov-img-area">
+          <div class="hbsh-ov-top"></div>
+          <div class="hbsh-ov-img-bottom"></div>
+        </div>
         <div class="hbsh-ov-bottom-bar">
           <span class="hbsh-ov-price-pill hbsh-ov-loading">
             ${createSteamSvg()}
@@ -1223,7 +1792,10 @@
       const searchUrl = `https://store.steampowered.com/search/?term=${encodeURIComponent(title)}`;
       if (isOverlay) {
         badgeEl.innerHTML = `
-          <div class="hbsh-ov-top"></div>
+          <div class="hbsh-ov-img-area">
+            <div class="hbsh-ov-top"></div>
+            <div class="hbsh-ov-img-bottom"></div>
+          </div>
           <div class="hbsh-ov-bottom-bar">
             <a class="hbsh-ov-price-pill hbsh-ov-link" href="${searchUrl}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(t.searchFailedTitle)}">
               ${createSteamSvg()}
@@ -1250,7 +1822,10 @@
       const notFoundTip = escapeHtml(t.notFoundTitle(title));
       if (isOverlay) {
         badgeEl.innerHTML = `
-          <div class="hbsh-ov-top"></div>
+          <div class="hbsh-ov-img-area">
+            <div class="hbsh-ov-top"></div>
+            <div class="hbsh-ov-img-bottom"></div>
+          </div>
           <div class="hbsh-ov-bottom-bar">
             <a class="hbsh-ov-price-pill hbsh-ov-link" href="${searchUrl}" target="_blank" rel="noopener noreferrer" title="${notFoundTip}">
               ${createSteamSvg()}
@@ -1397,17 +1972,21 @@
     if (isOverlay) {
       const tooltipAttr = escapeHtml(tooltipLines.join('\n'));
       badgeEl.innerHTML = `
-        <div class="hbsh-ov-top">
-          ${mcBadgeHtml}
-          <a class="hbsh-review-pill hbsh-review-pill-${escapeHtml(review.tier || 'none')}" href="${escapeHtml(data.storeUrl)}" target="_blank" rel="noopener noreferrer" title="${tooltipAttr}">
-            ${reviewHtml}
-          </a>
+        <div class="hbsh-ov-img-area">
+          <div class="hbsh-ov-top">
+            ${mcBadgeHtml}
+            <a class="hbsh-review-pill hbsh-review-pill-${escapeHtml(review.tier || 'none')}" href="${escapeHtml(data.storeUrl)}" target="_blank" rel="noopener noreferrer" title="${tooltipAttr}">
+              ${reviewHtml}
+            </a>
+          </div>
+          <div class="hbsh-ov-img-bottom">
+            <label class="hbsh-want-pill ${isWanted ? 'hbsh-want-checked' : ''}" title="${escapeHtml(t.wantTip)}">
+              <input type="checkbox" class="hbsh-want-input" ${isWanted ? 'checked' : ''} />
+              <span>${escapeHtml(isWanted ? t.wantChecked : t.wantUnchecked)}</span>
+            </label>
+          </div>
         </div>
         <div class="hbsh-ov-bottom-bar">
-          <label class="hbsh-want-pill ${isWanted ? 'hbsh-want-checked' : ''}" title="${escapeHtml(t.wantTip)}">
-            <input type="checkbox" class="hbsh-want-input" ${isWanted ? 'checked' : ''} />
-            <span>${escapeHtml(isWanted ? t.wantChecked : t.wantUnchecked)}</span>
-          </label>
           <div class="hbsh-ov-bottom-right">
             ${statusPill}
             <a class="hbsh-ov-price-pill hbsh-ov-link" href="${escapeHtml(data.storeUrl)}" target="_blank" rel="noopener noreferrer" title="${tooltipAttr}">
@@ -1419,6 +1998,7 @@
           </div>
         </div>
       `;
+      syncBadgeImageArea(cardEl, badgeEl);
     } else {
       const mcInlineHtml = mc.available
         ? `<span class="hbsh-mc-inline hbsh-mc-${escapeHtml(mc.tier || 'high')}" title="${escapeHtml(t.mcTip(mc.score))}">MC ${mc.score}</span>`
@@ -2021,6 +2601,8 @@
   }
 
   function clearAllInjections() {
+    const choiceGrid = document.getElementById(CHOICE_GRID_ID);
+    if (choiceGrid) choiceGrid.remove();
     document.querySelectorAll(`.${BADGE_CLASS}, .${MSRP_CONVERTED_CLASS}`).forEach((el) => el.remove());
     document.querySelectorAll(`.${MSRP_HIDDEN_CLASS}`).forEach((el) => {
       el.classList.remove(MSRP_HIDDEN_CLASS);
@@ -2077,6 +2659,7 @@
       }
       mountEl.appendChild(badgeEl);
     }
+    syncBadgeImageArea(cardEl, badgeEl);
 
     const entry = {
       title,
@@ -2123,6 +2706,7 @@
     }
 
     parseEmbeddedPageData();
+    ensureChoiceGridSection();
     const cards = discoverGameCards();
 
     for (const item of cards) {
@@ -2146,7 +2730,11 @@
       const hasExternalMutation = mutations.some((m) => {
         const target = m.target;
         if (target instanceof Element) {
-          if (target.closest(`.${BADGE_CLASS}`) || target.closest(`#${SUMMARY_ID}`)) {
+          if (
+            target.closest(`.${BADGE_CLASS}`) ||
+            target.closest(`#${SUMMARY_ID}`) ||
+            target.closest(`#${CHOICE_GRID_ID}`)
+          ) {
             return false;
           }
         }
@@ -2165,7 +2753,7 @@
       attributeFilter: ['aria-checked', 'data-state'],
     });
 
-    // React immediately when the user switches bundle tiers on Humble Bundle
+    // React immediately when the user switches bundle tiers or Humble Choice carousel slides
     document.addEventListener(
       'click',
       (e) => {
@@ -2178,6 +2766,14 @@
           manualBundlePriceMajor = null;
           setTimeout(() => updateSummaryBar(), 120);
         }
+        const mediaSlide = target.closest('[data-media-index]');
+        if (mediaSlide && isHumbleChoicePage()) {
+          const slideIdx = Number(mediaSlide.getAttribute('data-media-index'));
+          setTimeout(() => {
+            syncChoiceActiveHighlight(Number.isNaN(slideIdx) ? null : slideIdx);
+            convertChoiceShowcaseRetailPrice();
+          }, 120);
+        }
       },
       true
     );
@@ -2187,6 +2783,9 @@
       if (location.href !== lastUrl) {
         lastUrl = location.href;
         manualBundlePriceMajor = null;
+        choiceProducts = [];
+        choiceMonthlyPriceFromRsc = null;
+        choiceFetchAttemptedPath = null;
         loadWantedFromSession();
         clearAllInjections();
         scheduleScan(500);
@@ -2211,6 +2810,7 @@
       clearAllInjections();
       scanPage(false);
     } else if (prevLang !== nextLang) {
+      updateChoiceGridLocale();
       for (const [cardEl, entry] of trackedItems.entries()) {
         if (!document.contains(cardEl)) continue;
         if (!entry.loading && entry.data) {
@@ -2266,7 +2866,7 @@
       refreshTrackedOwnershipFromBackground();
     }
     if (areaName === 'local' && changes.hbsh_selectors_cache?.newValue?.config) {
-      selectorConfig = changes.hbsh_selectors_cache.newValue.config;
+      selectorConfig = mergeSelectorConfig(changes.hbsh_selectors_cache.newValue.config);
       clearAllInjections();
       scanPage(false);
     }
@@ -2302,7 +2902,7 @@
         exchangeRates = { ...FALLBACK_USD_RATES, ...res.rates };
       }
       if (res?.selectors) {
-        selectorConfig = res.selectors;
+        selectorConfig = mergeSelectorConfig(res.selectors);
       }
     } catch {
       // Fall back to defaults if SW is temporarily waking up
